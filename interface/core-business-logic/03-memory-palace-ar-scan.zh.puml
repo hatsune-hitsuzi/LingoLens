@@ -1,0 +1,122 @@
+﻿@startuml
+skinparam backgroundColor #EEEBDC
+skinparam handwritten true
+skinparam sequence {
+ArrowColor DeepSkyBlue
+ActorBorderColor DeepSkyBlue
+LifeLineBorderColor blue
+LifeLineBackgroundColor #A9DCDF
+
+ParticipantBorderColor DeepSkyBlue
+ParticipantBackgroundColor DodgerBlue
+ParticipantFontName Impact
+ParticipantFontSize 17
+ParticipantFontColor #A9DCDF
+
+ActorBackgroundColor aqua
+ActorFontColor DeepSkyBlue
+ActorFontSize 17
+ActorFontName Aapex
+}
+
+title LingoLens 核心业务流程 3 - 记忆宫殿与AR扫描词本
+
+actor 用户 as user
+participant 移动端 as client
+participant UserTokenInterceptor as interceptor
+participant MemoryPalaceService as palaceAs
+participant MemoryPalaceManager as palaceDc
+participant WordAssetManager as wordAssetDc
+participant ArScanWordManager as arScanDc
+participant WordAssetWarmupManager as warmup
+participant ImageEnhancementManager as imageAsync
+participant OssManager as oss
+database "PostgreSQL\nmemory_palaces\nmemory_palace_words\nar_scan_words" as db
+database "Redis" as redis
+
+alt <size:18>加入单词到记忆宫殿
+user --> client:在扫描气泡上点击保存
+client --> interceptor:POST /api/memory-palace/word/add
+interceptor --> palaceAs:通过UserContext注入userPkId
+palaceAs --> palaceAs:1.解析、校验wordAssetId或word
+palaceAs --> redis:2.获取添加锁\nlock:memory-palace:word:add:{user}:{scene}:{wordOrAsset}
+alt lock-MEMORY_PALACE_WORD_ADD_LOCK
+palaceAs --> palaceDc:3.addWord(userPkId, request)
+palaceDc --> db:4.按userPkId+sceneKey查询宫殿
+alt 宫殿不存在
+palaceDc --> db:4.1 创建memory_palaces(word_count=0, cover=sourceImage)
+end
+palaceDc --> wordAssetDc:5.解析wordAssetId\n已有asset走resolveWordByAssetIdFast\n文本捕获走resolveCapturedWordFast
+palaceDc --> db:6.查同宫殿同word_asset_id
+alt 同宫殿已存在
+palaceDc --> db:7.更新sourceImageUrl、anchor坐标、updateTime
+palaceDc --> arScanDc:8.recordWord更新AR扫描词本
+arScanDc --> db:9.按user+asset更新ar_scan_words
+palaceDc --> palaceAs:added=false
+else 该asset已在其他宫殿
+palaceDc --> db:7.移动latest memory_palace_words到目标宫殿
+palaceDc --> db:8.更新原宫殿/新宫殿word_count与cover
+palaceDc --> arScanDc:9.recordWord同步firstPalaceId、sceneName
+palaceDc --> palaceAs:added=true
+else 全新单词
+palaceDc --> db:7.插入memory_palace_words
+palaceDc --> db:8.目标宫殿word_count+1，必要时设置cover
+palaceDc --> arScanDc:9.recordWord插入ar_scan_words
+arScanDc --> db:10.唯一约束(user_pk_id, word_asset_id)
+palaceDc --> palaceAs:added=true
+end
+palaceDc --> warmup:11.afterCommit预热单词资产
+palaceDc --> imageAsync:12.afterCommit增强图片标记
+imageAsync --> imageAsync:13.AI图像编辑；不可用则本地白色蜡笔轮廓
+imageAsync --> oss:14.上传增强图
+imageAsync --> db:15.仅当原图未变化时更新sourceImageUrl和coverUrl
+palaceAs --> client:返回palaceId、palaceWordId、wordCount、added
+end
+end
+
+==view / manage==
+client --> palaceAs:POST /api/memory-palace/list or search
+palaceAs --> palaceDc:1.分页/搜索用户宫殿
+palaceDc --> db:2.按sort_order、update_time读取宫殿
+palaceAs --> client:返回宫殿、封面、最近照片、单词数
+
+client --> palaceAs:POST /api/memory-palace/word/page
+palaceAs --> palaceDc:1.校验宫殿归属
+palaceDc --> db:2.按用户语言偏好join word_assets投影单词卡
+palaceAs --> client:返回宫殿单词分页
+
+alt 移动宫殿单词
+client --> palaceAs:POST /api/memory-palace/word/move
+palaceAs --> palaceDc:moveWord(userPkId, palaceWordId, targetPalaceId)
+palaceDc --> db:校验源/目标宫殿归属
+alt 目标宫殿已存在同asset
+palaceDc --> db:合并到目标记录并删除源记录
+else 目标宫殿无重复
+palaceDc --> db:更新palace_id
+end
+palaceDc --> db:更新两边word_count
+palaceDc --> arScanDc:同步firstPalaceId、sceneName
+end
+
+alt 删除宫殿单词
+client --> palaceAs:POST /api/memory-palace/word/delete
+palaceAs --> palaceDc:deleteWord(userPkId, palaceWordId)
+palaceDc --> db:删除memory_palace_words并word_count-1
+alt 用户已无该word_asset_id
+palaceDc --> arScanDc:removeWord(userPkId, wordAssetId)
+arScanDc --> db:删除ar_scan_words
+end
+end
+
+==ar scan wordbook==
+client --> interceptor:POST /api/ar-scan/word/page
+interceptor --> arScanDc:pageWords(userPkId, keyword, page)
+arScanDc --> db:查询ar_scan_words join word_assets
+arScanDc --> client:返回扫描词本分页
+
+note left
+AR扫描词本不是扫描流水。
+同一用户同一个word_asset_id只保留一条ar_scan_words。
+它记录最近场景、图片、firstPalaceId，用于历史词本和首页统计。
+end note
+@enduml

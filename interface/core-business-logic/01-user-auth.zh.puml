@@ -1,0 +1,85 @@
+﻿@startuml
+skinparam backgroundColor #EEEBDC
+skinparam handwritten true
+skinparam sequence {
+ArrowColor DeepSkyBlue
+ActorBorderColor DeepSkyBlue
+LifeLineBorderColor blue
+LifeLineBackgroundColor #A9DCDF
+
+ParticipantBorderColor DeepSkyBlue
+ParticipantBackgroundColor DodgerBlue
+ParticipantFontName Impact
+ParticipantFontSize 17
+ParticipantFontColor #A9DCDF
+
+ActorBackgroundColor aqua
+ActorFontColor DeepSkyBlue
+ActorFontSize 17
+ActorFontName Aapex
+}
+
+title LingoLens 核心业务流程 1 - 用户登录与鉴权
+
+actor 用户 as user
+participant 移动端 as client
+participant UserAuthService as authAs
+participant UserAuthManager as authDc
+participant UserTokenInterceptor as interceptor
+participant UserAccountService as accountAs
+participant UserPreferenceService as preferenceAs
+participant UserPreferenceManager as preferenceDc
+database "PostgreSQL\nusers" as db
+database "Redis" as redis
+
+alt <size:18>注册
+user --> client:填写昵称、头像、密码、邮箱
+client --> authAs:POST /lingolens/user/register
+authAs --> authAs:1.解析JSON + JSR303校验 + 注册规则校验
+authAs --> redis:2.获取昵称注册锁\nlock:user:register:nickname:{nickname}
+alt lock-USER_REGISTER_NICKNAME_LOCK
+authAs --> db:3.按nickname查询是否已存在
+alt 昵称已存在
+authAs --> client:fail("nickname already exists")
+else 昵称可用
+authAs --> authDc:4.生成内部id、8位user_id、BCrypt密码
+authDc --> db:5.插入users
+authAs --> client:success
+end
+end
+end
+
+==login==
+client --> authAs:POST /lingolens/user/login
+authAs --> authAs:1.解析JSON + 校验account/password
+authAs --> db:2.按user_id、nickname、email依次查用户
+authAs --> authDc:3.BCrypt校验密码
+alt 登录成功
+authDc --> authDc:4.生成HS256 JWT(userPkId, TTL=7天)
+authDc --> redis:5.auth:token:{token}=users.id, TTL=7天
+authAs --> client:返回token、tokenExpireAt
+else 账号或密码错误
+authAs --> client:fail("account or password is invalid")
+end
+
+==protected api==
+client --> interceptor:访问/api/**\nAuthorization: Bearer token 或 token header
+interceptor --> redis:1.读取auth:token:{token}
+alt token不存在或过期
+interceptor --> client:BaseResponse.fail("login expired")
+else token有效
+interceptor --> interceptor:2.UserContext.setUserId(users.id)
+client --> preferenceAs:POST /api/user/preference/info or update
+preferenceAs --> preferenceDc:3.读取/更新语言方向、UI语言、主题
+preferenceDc --> db:4.读写users.source/target/ui/theme字段
+client --> accountAs:POST /api/user/logout
+accountAs --> redis:5.删除auth:token:{token}
+end
+
+note left
+鉴权边界：
+1. Spring Security整体permitAll。
+2. 真正的登录态由UserTokenInterceptor拦截/api/**实现。
+3. /lingolens/user/register 和 /lingolens/user/login 不走该拦截器。
+end note
+@enduml

@@ -1,0 +1,100 @@
+﻿@startuml
+skinparam backgroundColor #EEEBDC
+skinparam handwritten true
+skinparam sequence {
+ArrowColor DeepSkyBlue
+ActorBorderColor DeepSkyBlue
+LifeLineBorderColor blue
+LifeLineBackgroundColor #A9DCDF
+
+ParticipantBorderColor DeepSkyBlue
+ParticipantBackgroundColor DodgerBlue
+ParticipantFontName Impact
+ParticipantFontSize 17
+ParticipantFontColor #A9DCDF
+
+ActorBackgroundColor aqua
+ActorFontColor DeepSkyBlue
+ActorFontSize 17
+ActorFontName Aapex
+}
+
+title LingoLens Core Flow 4 - Word Card State, Review, and Home Stats
+
+actor User as user
+participant MobileClient as client
+participant UserTokenInterceptor as interceptor
+participant ReviewService as reviewAs
+participant ReviewManager as reviewDc
+participant HomeService as homeAs
+participant HomeManager as homeDc
+participant ArScanWordManager as arScanDc
+participant AdminMenuManager as menuDc
+database "PostgreSQL\nmemory_palace_words\nreview_word_progress\nword_assets" as db
+
+alt <size:18>Today's review count
+user --> client:Open review entry
+client --> interceptor:POST /api/v1/review/count
+interceptor --> reviewAs:Inject userPkId through UserContext
+reviewAs --> reviewDc:1.countDueToday(userPkId)
+reviewDc --> db:2.Count DISTINCT word_asset_id\nprogress missing or last_review_date<CURRENT_DATE
+reviewAs --> reviewDc:3.latestPreviewImageUrls(userPkId, 3)
+reviewDc --> db:4.Read latest images from memory_palace_words
+reviewAs --> client:remainingCount + previewImageUrls
+end
+
+==cards==
+client --> interceptor:POST /api/v1/review/cards
+interceptor --> reviewAs:Inject userPkId through UserContext
+reviewAs --> reviewDc:1.cards(userPkId, pageSize)
+reviewDc --> db:2.Read user source/target language preference
+reviewDc --> db:3.listDueToday\nDISTINCT ON(word_asset_id)\njoin word_assets.language_payloads
+reviewAs --> client:Return due review cards
+
+note left
+Current word-card state comes from review_word_progress:
+Due = no progress OR last_review_date < CURRENT_DATE
+Finished today = last_review_date = CURRENT_DATE
+Last recognized = last_result = 1
+Last missed = last_result = 0
+History strength = correct_count / wrong_count / total_count
+end note
+
+==answer==
+client --> interceptor:POST /api/v1/review/answer/batch
+interceptor --> reviewAs:Inject userPkId through UserContext
+reviewAs --> reviewDc:1.recordAnswers(userPkId, answers)
+loop Each answer
+reviewDc --> db:2.Find memory_palace_words by wordId/cardId\nor latestByAsset(wordAssetId)
+alt Word missing or not owned by current user
+reviewDc --> reviewDc:Skip this answer
+else Valid answer
+reviewDc --> db:3.Upsert review_word_progress\nlast_result, correct/wrong/total, last_review_date
+end
+end
+reviewAs --> reviewDc:4.Recount due words
+reviewAs --> client:acceptedCount + remainingCount
+
+==home==
+user --> client:Open home
+client --> interceptor:POST /api/home/index
+interceptor --> homeAs:Inject userPkId through UserContext
+homeAs --> homeDc:1.getHomeIndex(userPkId, pageCode)
+homeDc --> db:2.Read users profile
+homeDc --> arScanDc:3.countWords / countCreatedToday
+arScanDc --> db:4.Count total and today's ar_scan_words
+homeDc --> reviewDc:5.countAnsweredToday / countDueToday
+reviewDc --> db:6.Count finished today and due words
+homeDc --> menuDc:7.listVisible(pageCode, menuType)
+menuDc --> db:8.Query menus with visible_status=1
+homeAs --> client:User info + new/due/finished/scanned stats + menus
+
+note left
+Home metrics:
+scannedWordCount = total ar_scan_words
+todayNewWordCount = ar_scan_words created today
+todayFinishedWordCount = review_word_progress answered today
+todayReviewWordCount = due today
+todayFinished = finished >= finished + due
+end note
+@enduml

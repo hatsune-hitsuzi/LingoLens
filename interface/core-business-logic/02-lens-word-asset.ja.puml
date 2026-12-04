@@ -1,0 +1,115 @@
+﻿@startuml
+skinparam backgroundColor #EEEBDC
+skinparam handwritten true
+skinparam sequence {
+ArrowColor DeepSkyBlue
+ActorBorderColor DeepSkyBlue
+LifeLineBorderColor blue
+LifeLineBackgroundColor #A9DCDF
+
+ParticipantBorderColor DeepSkyBlue
+ParticipantBackgroundColor DodgerBlue
+ParticipantFontName Impact
+ParticipantFontSize 17
+ParticipantFontColor #A9DCDF
+
+ActorBackgroundColor aqua
+ActorFontColor DeepSkyBlue
+ActorFontSize 17
+ActorFontName Aapex
+}
+
+title LingoLens コア業務フロー 2 - Lensスキャン認識と単語アセット
+
+actor ユーザー as user
+participant モバイル端末 as client
+participant UserTokenInterceptor as interceptor
+participant LensService as lensAs
+participant LensGroundingManager as groundingDc
+participant LensManager as lensDc
+participant WordAssetLocalizer as localizer
+participant WordAssetManager as wordAssetDc
+participant WordAssetWarmupManager as warmup
+participant LingoLensLlmClient as llm
+database "PostgreSQL\nword_assets" as db
+database "Redis" as redis
+
+alt <size:18>画像スキャン/物体グラウンディング
+user --> client:写真を撮影またはアップロード
+client --> interceptor:POST /api/lens/recognize/grounding
+interceptor --> lensAs:UserContext経由でuserPkIdを注入
+lensAs --> lensAs:1.JSON解析、言語正規化、画像検証
+lensAs --> lensAs:2.imageBase64なら画像サイズを取得
+lensAs --> groundingDc:3.recognize(imageReference, sourceLanguage, targetLanguage)
+groundingDc --> llm:4.マルチモーダル認識、最大6物体\nx/y、polygon、en/zh/ja labels
+llm --> groundingDc:5.nodes JSONを返却
+groundingDc --> groundingDc:6.座標正規化、重複排除、拼音/ローマ字付与
+lensAs --> warmup:7.nodes.idの主要言語ペアを非同期ウォームアップ
+lensAs --> client:描画可能なバブルnodesを返却
+else ローカル検出タグ/通常認識
+client --> interceptor:POST /api/lens/recognize
+interceptor --> lensAs:UserContext経由でuserPkIdを注入
+lensAs --> lensAs:1.sourceType、detectedTags、画像を検証
+lensAs --> lensDc:2.recognize(userPkId, request)
+lensDc --> lensDc:3.sceneIdとsceneNameを生成
+lensDc --> localizer:4.ユーザー言語設定でwordKeyを高速ローカライズ
+localizer --> wordAssetDc:5.resolveWordFast(word, sourceLanguage, targetLanguage)
+wordAssetDc --> redis:6.word:asset:v4:{source}:{target}:{wordKey}を読む
+alt クリーンなキャッシュあり
+wordAssetDc --> localizer:LensWordInfoBOを返却
+else キャッシュなし
+wordAssetDc --> db:7.word_keyでword_assetsを検索
+alt クリーンpayloadあり
+wordAssetDc --> wordAssetDc:8.対象言語カード項目へ投影
+else 欠落または汚れたデータ
+wordAssetDc --> wordAssetDc:8.local seed/fallbackで即時表示
+wordAssetDc --> db:9.word_assetsを挿入またはマージ(asset_source=seed)
+end
+wordAssetDc --> redis:10.30日キャッシュを書き込み
+end
+lensDc --> warmup:11.主要言語ペアを非同期ウォームアップ
+lensAs --> client:sceneId、sceneName、wordsを返却
+end
+
+==word detail==
+client --> interceptor:POST /api/lens/word/detail
+interceptor --> lensAs:UserContext経由でuserPkIdを注入
+lensAs --> lensAs:1.word/source/targetを解析・正規化
+lensAs --> redis:2.単語解析ロック取得\nlock:word:asset:resolve:{source}:{target}:{wordKey}
+alt lock-WORD_ASSET_RESOLVE_LOCK
+lensAs --> lensDc:3.wordDetail(request)
+lensDc --> wordAssetDc:4.resolveWord(request)
+wordAssetDc --> redis:5.まず単語キャッシュを読む
+alt キャッシュあり
+wordAssetDc --> lensDc:キャッシュを返却
+else キャッシュなし
+wordAssetDc --> db:6.word_keyでasset検索
+alt assetなし
+wordAssetDc --> llm:7.対象言語の定義 + 元言語の翻訳を生成
+wordAssetDc --> db:8.word_assets挿入(asset_source=llm, enrichment_status=enriched)
+else 既存assetに補完が必要
+wordAssetDc --> llm:7.不足言語を補完、またはdirty payloadを修復
+wordAssetDc --> db:8.language_payloadsをマージ
+else asset完成済み
+wordAssetDc --> wordAssetDc:7.source/targetでpayloadを投影
+end
+wordAssetDc --> redis:9.word:asset:v4キャッシュを書き込み
+end
+lensAs --> client:wordInfoカード詳細を返却
+end
+
+==warmup / repair==
+warmup --> redis:1.wordKeyと言語ペアごとにロック
+warmup --> wordAssetDc:2.enrichWord(wordKey, source, target)
+wordAssetDc --> llm:3.完全な三言語payload生成を試行
+wordAssetDc --> db:4.enrichment_statusを更新
+
+note left
+word_assetsの主要状態：
+asset_source=seed：高速fallback、先に表示可能。
+asset_source=llm/llm_image：LLMまたは画像認識から生成。
+enrichment_status=pending：補完または修復待ち。
+enrichment_status=enriched：三言語payloadが完成・クリーン。
+enrichment_status=failed：LLM失敗、seedを保持。
+end note
+@enduml

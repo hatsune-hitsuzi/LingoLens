@@ -1,0 +1,115 @@
+﻿@startuml
+skinparam backgroundColor #EEEBDC
+skinparam handwritten true
+skinparam sequence {
+ArrowColor DeepSkyBlue
+ActorBorderColor DeepSkyBlue
+LifeLineBorderColor blue
+LifeLineBackgroundColor #A9DCDF
+
+ParticipantBorderColor DeepSkyBlue
+ParticipantBackgroundColor DodgerBlue
+ParticipantFontName Impact
+ParticipantFontSize 17
+ParticipantFontColor #A9DCDF
+
+ActorBackgroundColor aqua
+ActorFontColor DeepSkyBlue
+ActorFontSize 17
+ActorFontName Aapex
+}
+
+title LingoLens 核心业务流程 2 - Lens扫描识别与单词资产
+
+actor 用户 as user
+participant 移动端 as client
+participant UserTokenInterceptor as interceptor
+participant LensService as lensAs
+participant LensGroundingManager as groundingDc
+participant LensManager as lensDc
+participant WordAssetLocalizer as localizer
+participant WordAssetManager as wordAssetDc
+participant WordAssetWarmupManager as warmup
+participant LingoLensLlmClient as llm
+database "PostgreSQL\nword_assets" as db
+database "Redis" as redis
+
+alt <size:18>图片扫描/物体定位
+user --> client:拍照或上传图片
+client --> interceptor:POST /api/lens/recognize/grounding
+interceptor --> lensAs:通过UserContext注入userPkId
+lensAs --> lensAs:1.解析JSON、标准化语言、校验图片
+lensAs --> lensAs:2.读取图片尺寸(imageBase64时)
+lensAs --> groundingDc:3.recognize(imageReference, sourceLanguage, targetLanguage)
+groundingDc --> llm:4.多模态识别，要求最多6个物体\nx/y、polygon、en/zh/ja labels
+llm --> groundingDc:5.返回nodes JSON
+groundingDc --> groundingDc:6.规范化坐标、去重、生成拼音/罗马音
+lensAs --> warmup:7.fire-and-forget预热nodes.id核心语言对
+lensAs --> client:返回可渲染气泡nodes
+else 本地检测标签/普通识别
+client --> interceptor:POST /api/lens/recognize
+interceptor --> lensAs:通过UserContext注入userPkId
+lensAs --> lensAs:1.校验sourceType、detectedTags或图片
+lensAs --> lensDc:2.recognize(userPkId, request)
+lensDc --> lensDc:3.生成sceneId、sceneName
+lensDc --> localizer:4.按用户语言偏好快速本地化wordKey
+localizer --> wordAssetDc:5.resolveWordFast(word, sourceLanguage, targetLanguage)
+wordAssetDc --> redis:6.读取word:asset:v4:{source}:{target}:{wordKey}
+alt 缓存命中且干净
+wordAssetDc --> localizer:返回LensWordInfoBO
+else 缓存未命中
+wordAssetDc --> db:7.按word_key查询word_assets
+alt 有干净payload
+wordAssetDc --> wordAssetDc:8.投影成目标语言单词卡字段
+else 缺失或脏数据
+wordAssetDc --> wordAssetDc:8.使用本地seed/fallback快速生成
+wordAssetDc --> db:9.插入或合并word_assets(asset_source=seed)
+end
+wordAssetDc --> redis:10.写入30天缓存
+end
+lensDc --> warmup:11.fire-and-forget预热核心语言对
+lensAs --> client:返回sceneId、sceneName、words
+end
+
+==word detail==
+client --> interceptor:POST /api/lens/word/detail
+interceptor --> lensAs:通过UserContext注入userPkId
+lensAs --> lensAs:1.解析并标准化word/source/target
+lensAs --> redis:2.获取词条解析锁\nlock:word:asset:resolve:{source}:{target}:{wordKey}
+alt lock-WORD_ASSET_RESOLVE_LOCK
+lensAs --> lensDc:3.wordDetail(request)
+lensDc --> wordAssetDc:4.resolveWord(request)
+wordAssetDc --> redis:5.先查词条缓存
+alt 缓存命中
+wordAssetDc --> lensDc:返回缓存
+else 缓存未命中
+wordAssetDc --> db:6.按word_key查询资产
+alt 不存在
+wordAssetDc --> llm:7.生成目标语言释义 + 源语言翻译
+wordAssetDc --> db:8.插入word_assets(asset_source=llm, enrichment_status=enriched)
+else 存在但需要补全
+wordAssetDc --> llm:7.补全缺失语言或修复脏payload
+wordAssetDc --> db:8.合并language_payloads
+else 已完整
+wordAssetDc --> wordAssetDc:7.按source/target投影payload
+end
+wordAssetDc --> redis:9.写入word:asset:v4缓存
+end
+lensAs --> client:返回wordInfo单词卡详情
+end
+
+==warmup / repair==
+warmup --> redis:1.对每个wordKey和核心语言对加解析锁
+warmup --> wordAssetDc:2.enrichWord(wordKey, source, target)
+wordAssetDc --> llm:3.尝试生成完整三语payload
+wordAssetDc --> db:4.更新enrichment_status
+
+note left
+word_assets核心状态：
+asset_source=seed：快速兜底，可先展示。
+asset_source=llm/llm_image：LLM或图片识别生成。
+enrichment_status=pending：待补全或待修复。
+enrichment_status=enriched：三语payload完整干净。
+enrichment_status=failed：LLM失败，保留可用seed。
+end note
+@enduml

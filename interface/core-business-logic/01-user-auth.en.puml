@@ -1,0 +1,85 @@
+﻿@startuml
+skinparam backgroundColor #EEEBDC
+skinparam handwritten true
+skinparam sequence {
+ArrowColor DeepSkyBlue
+ActorBorderColor DeepSkyBlue
+LifeLineBorderColor blue
+LifeLineBackgroundColor #A9DCDF
+
+ParticipantBorderColor DeepSkyBlue
+ParticipantBackgroundColor DodgerBlue
+ParticipantFontName Impact
+ParticipantFontSize 17
+ParticipantFontColor #A9DCDF
+
+ActorBackgroundColor aqua
+ActorFontColor DeepSkyBlue
+ActorFontSize 17
+ActorFontName Aapex
+}
+
+title LingoLens Core Flow 1 - User Login and Authentication
+
+actor User as user
+participant MobileClient as client
+participant UserAuthService as authAs
+participant UserAuthManager as authDc
+participant UserTokenInterceptor as interceptor
+participant UserAccountService as accountAs
+participant UserPreferenceService as preferenceAs
+participant UserPreferenceManager as preferenceDc
+database "PostgreSQL\nusers" as db
+database "Redis" as redis
+
+alt <size:18>Register
+user --> client:Enter nickname, avatar, password, email
+client --> authAs:POST /lingolens/user/register
+authAs --> authAs:1.Parse JSON + JSR303 + register rules
+authAs --> redis:2.Acquire nickname lock\nlock:user:register:nickname:{nickname}
+alt lock-USER_REGISTER_NICKNAME_LOCK
+authAs --> db:3.Check nickname uniqueness
+alt Nickname already exists
+authAs --> client:fail("nickname already exists")
+else Nickname available
+authAs --> authDc:4.Generate internal id, 8-digit user_id, BCrypt hash
+authDc --> db:5.Insert users
+authAs --> client:success
+end
+end
+end
+
+==login==
+client --> authAs:POST /lingolens/user/login
+authAs --> authAs:1.Parse JSON and validate account/password
+authAs --> db:2.Find user by user_id, nickname, then email
+authAs --> authDc:3.Verify password with BCrypt
+alt Login succeeds
+authDc --> authDc:4.Create HS256 JWT(userPkId, TTL=7 days)
+authDc --> redis:5.auth:token:{token}=users.id, TTL=7 days
+authAs --> client:Return token and tokenExpireAt
+else Invalid account or password
+authAs --> client:fail("account or password is invalid")
+end
+
+==protected api==
+client --> interceptor:Call /api/**\nAuthorization: Bearer token or token header
+interceptor --> redis:1.Read auth:token:{token}
+alt Token missing or expired
+interceptor --> client:BaseResponse.fail("login expired")
+else Token valid
+interceptor --> interceptor:2.UserContext.setUserId(users.id)
+client --> preferenceAs:POST /api/user/preference/info or update
+preferenceAs --> preferenceDc:3.Read/update language pair, UI language, theme
+preferenceDc --> db:4.Read/write users source/target/ui/theme fields
+client --> accountAs:POST /api/user/logout
+accountAs --> redis:5.Delete auth:token:{token}
+end
+
+note left
+Authentication boundary:
+1. Spring Security permits all requests.
+2. Real login state is enforced by UserTokenInterceptor for /api/**.
+3. /lingolens/user/register and /lingolens/user/login bypass this interceptor.
+end note
+@enduml

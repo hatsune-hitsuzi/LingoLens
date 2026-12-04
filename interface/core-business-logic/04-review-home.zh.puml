@@ -1,0 +1,100 @@
+﻿@startuml
+skinparam backgroundColor #EEEBDC
+skinparam handwritten true
+skinparam sequence {
+ArrowColor DeepSkyBlue
+ActorBorderColor DeepSkyBlue
+LifeLineBorderColor blue
+LifeLineBackgroundColor #A9DCDF
+
+ParticipantBorderColor DeepSkyBlue
+ParticipantBackgroundColor DodgerBlue
+ParticipantFontName Impact
+ParticipantFontSize 17
+ParticipantFontColor #A9DCDF
+
+ActorBackgroundColor aqua
+ActorFontColor DeepSkyBlue
+ActorFontSize 17
+ActorFontName Aapex
+}
+
+title LingoLens 核心业务流程 4 - 单词卡状态、复习与首页统计
+
+actor 用户 as user
+participant 移动端 as client
+participant UserTokenInterceptor as interceptor
+participant ReviewService as reviewAs
+participant ReviewManager as reviewDc
+participant HomeService as homeAs
+participant HomeManager as homeDc
+participant ArScanWordManager as arScanDc
+participant AdminMenuManager as menuDc
+database "PostgreSQL\nmemory_palace_words\nreview_word_progress\nword_assets" as db
+
+alt <size:18>今日复习数量
+user --> client:打开复习入口
+client --> interceptor:POST /api/v1/review/count
+interceptor --> reviewAs:通过UserContext注入userPkId
+reviewAs --> reviewDc:1.countDueToday(userPkId)
+reviewDc --> db:2.统计DISTINCT word_asset_id\nprogress不存在或last_review_date<CURRENT_DATE
+reviewAs --> reviewDc:3.latestPreviewImageUrls(userPkId, 3)
+reviewDc --> db:4.从memory_palace_words取最近图片
+reviewAs --> client:remainingCount + previewImageUrls
+end
+
+==cards==
+client --> interceptor:POST /api/v1/review/cards
+interceptor --> reviewAs:通过UserContext注入userPkId
+reviewAs --> reviewDc:1.cards(userPkId, pageSize)
+reviewDc --> db:2.读取用户source/target语言偏好
+reviewDc --> db:3.listDueToday\nDISTINCT ON(word_asset_id)\njoin word_assets.language_payloads
+reviewAs --> client:返回待复习卡片列表
+
+note left
+当前代码的单词卡状态来自review_word_progress：
+待复习 = 没有进度 或 last_review_date < CURRENT_DATE
+今日完成 = last_review_date = CURRENT_DATE
+最近认出 = last_result = 1
+最近未认出 = last_result = 0
+历史表现 = correct_count / wrong_count / total_count
+end note
+
+==answer==
+client --> interceptor:POST /api/v1/review/answer/batch
+interceptor --> reviewAs:通过UserContext注入userPkId
+reviewAs --> reviewDc:1.recordAnswers(userPkId, answers)
+loop 每个answer
+reviewDc --> db:2.按wordId/cardId查memory_palace_words\n或按wordAssetId查latestByAsset
+alt 单词不存在或不属于当前用户
+reviewDc --> reviewDc:跳过该answer
+else 合法answer
+reviewDc --> db:3.upsert review_word_progress\nlast_result、correct/wrong/total、last_review_date
+end
+end
+reviewAs --> reviewDc:4.重新countDueToday
+reviewAs --> client:acceptedCount + remainingCount
+
+==home==
+user --> client:打开首页
+client --> interceptor:POST /api/home/index
+interceptor --> homeAs:通过UserContext注入userPkId
+homeAs --> homeDc:1.getHomeIndex(userPkId, pageCode)
+homeDc --> db:2.读取users资料
+homeDc --> arScanDc:3.countWords / countCreatedToday
+arScanDc --> db:4.统计ar_scan_words总数和今日新增
+homeDc --> reviewDc:5.countAnsweredToday / countDueToday
+reviewDc --> db:6.统计今日完成和待复习
+homeDc --> menuDc:7.listVisible(pageCode, menuType)
+menuDc --> db:8.查询visible_status=1菜单
+homeAs --> client:用户信息 + 今日新增/待复习/已完成/扫描总数 + 菜单
+
+note left
+首页核心指标：
+scannedWordCount = ar_scan_words总数
+todayNewWordCount = 今日新增ar_scan_words
+todayFinishedWordCount = 今日已答review_word_progress
+todayReviewWordCount = 今日待复习
+todayFinished = 已完成 >= 已完成 + 待复习
+end note
+@enduml

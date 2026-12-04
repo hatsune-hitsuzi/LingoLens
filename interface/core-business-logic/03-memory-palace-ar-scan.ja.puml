@@ -1,0 +1,122 @@
+﻿@startuml
+skinparam backgroundColor #EEEBDC
+skinparam handwritten true
+skinparam sequence {
+ArrowColor DeepSkyBlue
+ActorBorderColor DeepSkyBlue
+LifeLineBorderColor blue
+LifeLineBackgroundColor #A9DCDF
+
+ParticipantBorderColor DeepSkyBlue
+ParticipantBackgroundColor DodgerBlue
+ParticipantFontName Impact
+ParticipantFontSize 17
+ParticipantFontColor #A9DCDF
+
+ActorBackgroundColor aqua
+ActorFontColor DeepSkyBlue
+ActorFontSize 17
+ActorFontName Aapex
+}
+
+title LingoLens コア業務フロー 3 - 記憶宮殿とARスキャン単語帳
+
+actor ユーザー as user
+participant モバイル端末 as client
+participant UserTokenInterceptor as interceptor
+participant MemoryPalaceService as palaceAs
+participant MemoryPalaceManager as palaceDc
+participant WordAssetManager as wordAssetDc
+participant ArScanWordManager as arScanDc
+participant WordAssetWarmupManager as warmup
+participant ImageEnhancementManager as imageAsync
+participant OssManager as oss
+database "PostgreSQL\nmemory_palaces\nmemory_palace_words\nar_scan_words" as db
+database "Redis" as redis
+
+alt <size:18>単語を記憶宮殿へ追加
+user --> client:スキャンバブルで保存をタップ
+client --> interceptor:POST /api/memory-palace/word/add
+interceptor --> palaceAs:UserContext経由でuserPkIdを注入
+palaceAs --> palaceAs:1.wordAssetIdまたはwordを解析・検証
+palaceAs --> redis:2.追加ロック取得\nlock:memory-palace:word:add:{user}:{scene}:{wordOrAsset}
+alt lock-MEMORY_PALACE_WORD_ADD_LOCK
+palaceAs --> palaceDc:3.addWord(userPkId, request)
+palaceDc --> db:4.userPkId+sceneKeyで宮殿検索
+alt 宮殿なし
+palaceDc --> db:4.1 memory_palaces作成(word_count=0, cover=sourceImage)
+end
+palaceDc --> wordAssetDc:5.wordAssetId解決\n既存assetはresolveWordByAssetIdFast\n入力テキストはresolveCapturedWordFast
+palaceDc --> db:6.同じ宮殿 + 同じword_asset_idを検索
+alt 同じ宮殿に既存
+palaceDc --> db:7.sourceImageUrl、アンカー、updateTimeを更新
+palaceDc --> arScanDc:8.recordWordでAR単語帳を更新
+arScanDc --> db:9.user+assetでar_scan_words更新
+palaceDc --> palaceAs:added=false
+else 別宮殿に同じassetあり
+palaceDc --> db:7.latest memory_palace_wordsを対象宮殿へ移動
+palaceDc --> db:8.元/先宮殿のword_countとcoverを更新
+palaceDc --> arScanDc:9.recordWordでfirstPalaceIdとsceneNameを同期
+palaceDc --> palaceAs:added=true
+else 新規単語
+palaceDc --> db:7.memory_palace_wordsを挿入
+palaceDc --> db:8.宮殿word_count+1、必要ならcover設定
+palaceDc --> arScanDc:9.recordWordでar_scan_words挿入
+arScanDc --> db:10.一意制約(user_pk_id, word_asset_id)
+palaceDc --> palaceAs:added=true
+end
+palaceDc --> warmup:11.afterCommitで単語アセットをウォームアップ
+palaceDc --> imageAsync:12.afterCommitで画像マークを強化
+imageAsync --> imageAsync:13.AI画像編集；不可ならローカル白クレヨン輪郭
+imageAsync --> oss:14.強化画像をアップロード
+imageAsync --> db:15.元画像が現行ならsourceImageUrlとcoverUrl更新
+palaceAs --> client:palaceId、palaceWordId、wordCount、addedを返却
+end
+end
+
+==view / manage==
+client --> palaceAs:POST /api/memory-palace/list or search
+palaceAs --> palaceDc:1.ユーザー宮殿をページング/検索
+palaceDc --> db:2.sort_order、update_timeで宮殿を読む
+palaceAs --> client:宮殿、カバー、最近写真、単語数を返却
+
+client --> palaceAs:POST /api/memory-palace/word/page
+palaceAs --> palaceDc:1.宮殿所有者を検証
+palaceDc --> db:2.word_assetsをjoinし、ユーザー言語ペアでカード投影
+palaceAs --> client:宮殿単語ページを返却
+
+alt 宮殿単語を移動
+client --> palaceAs:POST /api/memory-palace/word/move
+palaceAs --> palaceDc:moveWord(userPkId, palaceWordId, targetPalaceId)
+palaceDc --> db:元/先宮殿の所有者を検証
+alt 先宮殿に同じassetあり
+palaceDc --> db:先レコードへマージし元レコード削除
+else 先宮殿に重複なし
+palaceDc --> db:palace_idを更新
+end
+palaceDc --> db:両方のword_countを更新
+palaceDc --> arScanDc:firstPalaceIdとsceneNameを同期
+end
+
+alt 宮殿単語を削除
+client --> palaceAs:POST /api/memory-palace/word/delete
+palaceAs --> palaceDc:deleteWord(userPkId, palaceWordId)
+palaceDc --> db:memory_palace_words削除、word_count-1
+alt ユーザーに同じword_asset_idが残っていない
+palaceDc --> arScanDc:removeWord(userPkId, wordAssetId)
+arScanDc --> db:ar_scan_words削除
+end
+end
+
+==ar scan wordbook==
+client --> interceptor:POST /api/ar-scan/word/page
+interceptor --> arScanDc:pageWords(userPkId, keyword, page)
+arScanDc --> db:ar_scan_words join word_assetsを検索
+arScanDc --> client:スキャン単語帳ページを返却
+
+note left
+ARスキャン単語帳は生のスキャンログではない。
+1ユーザーにつき、同じword_asset_idはar_scan_wordsに1行だけ。
+最新の場面、画像、firstPalaceIdを保持し、履歴とホーム統計に使う。
+end note
+@enduml

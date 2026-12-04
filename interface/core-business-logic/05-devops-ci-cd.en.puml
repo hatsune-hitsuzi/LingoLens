@@ -1,0 +1,71 @@
+@startuml
+skinparam backgroundColor #EEEBDC
+skinparam handwritten true
+skinparam sequence {
+ArrowColor DeepSkyBlue
+ActorBorderColor DeepSkyBlue
+LifeLineBorderColor blue
+LifeLineBackgroundColor #A9DCDF
+
+ParticipantBorderColor DeepSkyBlue
+ParticipantBackgroundColor DodgerBlue
+ParticipantFontName Impact
+ParticipantFontSize 17
+ParticipantFontColor #A9DCDF
+
+ActorBackgroundColor aqua
+ActorFontColor DeepSkyBlue
+ActorFontSize 17
+ActorFontName Aapex
+}
+
+title Development Flow
+
+actor Developer as dev
+participant "Local Project" as local
+participant "GitHub" as github
+participant "Broadcast / Webhook" as webhook
+participant "Jenkins\ninside Docker" as jenkins
+participant "Maven Build" as maven
+participant "Docker Engine" as docker
+participant "LingoLens Container" as app
+
+==development==
+dev --> local:1. Write code
+dev --> local:2. Commit changes
+local --> github:3. Push code to GitHub
+
+==trigger==
+github --> webhook:4. Send push event
+webhook --> jenkins:5. Trigger Jenkins pipeline
+
+==build==
+jenkins --> github:6. Pull latest source code
+jenkins --> maven:7. Build project with Maven
+maven --> jenkins:8. Generate application jar
+
+==deploy==
+jenkins --> docker:9. Build new Docker image
+jenkins --> docker:10. Stop and remove old container
+jenkins --> docker:11. Start new LingoLens container
+docker --> app:12. Run Spring Boot application
+
+==verify==
+dev --> app:13. Verify the deployed service
+app --> dev:14. Return latest application result
+
+note right of jenkins
+Jenkins is deployed in Docker.
+It listens to GitHub webhook events,
+then automatically pulls code, builds,
+and publishes the new Docker container.
+end note
+
+note right of docker
+Main deployment idea:
+1. Build image from the latest jar.
+2. Stop the old container.
+3. Run the new container.
+end note
+
+@enduml

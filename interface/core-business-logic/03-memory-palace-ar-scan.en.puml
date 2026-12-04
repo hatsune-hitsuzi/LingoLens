@@ -1,0 +1,122 @@
+﻿@startuml
+skinparam backgroundColor #EEEBDC
+skinparam handwritten true
+skinparam sequence {
+ArrowColor DeepSkyBlue
+ActorBorderColor DeepSkyBlue
+LifeLineBorderColor blue
+LifeLineBackgroundColor #A9DCDF
+
+ParticipantBorderColor DeepSkyBlue
+ParticipantBackgroundColor DodgerBlue
+ParticipantFontName Impact
+ParticipantFontSize 17
+ParticipantFontColor #A9DCDF
+
+ActorBackgroundColor aqua
+ActorFontColor DeepSkyBlue
+ActorFontSize 17
+ActorFontName Aapex
+}
+
+title LingoLens Core Flow 3 - Memory Palace and AR Scan Wordbook
+
+actor User as user
+participant MobileClient as client
+participant UserTokenInterceptor as interceptor
+participant MemoryPalaceService as palaceAs
+participant MemoryPalaceManager as palaceDc
+participant WordAssetManager as wordAssetDc
+participant ArScanWordManager as arScanDc
+participant WordAssetWarmupManager as warmup
+participant ImageEnhancementManager as imageAsync
+participant OssManager as oss
+database "PostgreSQL\nmemory_palaces\nmemory_palace_words\nar_scan_words" as db
+database "Redis" as redis
+
+alt <size:18>Add word to memory palace
+user --> client:Tap save on a scan bubble
+client --> interceptor:POST /api/memory-palace/word/add
+interceptor --> palaceAs:Inject userPkId through UserContext
+palaceAs --> palaceAs:1.Parse and validate wordAssetId or word
+palaceAs --> redis:2.Acquire add lock\nlock:memory-palace:word:add:{user}:{scene}:{wordOrAsset}
+alt lock-MEMORY_PALACE_WORD_ADD_LOCK
+palaceAs --> palaceDc:3.addWord(userPkId, request)
+palaceDc --> db:4.Find palace by userPkId+sceneKey
+alt Palace missing
+palaceDc --> db:4.1 Create memory_palaces(word_count=0, cover=sourceImage)
+end
+palaceDc --> wordAssetDc:5.Resolve wordAssetId\nexisting asset uses resolveWordByAssetIdFast\ncaptured text uses resolveCapturedWordFast
+palaceDc --> db:6.Find same palace + same word_asset_id
+alt Already in same palace
+palaceDc --> db:7.Update sourceImageUrl, anchor, updateTime
+palaceDc --> arScanDc:8.recordWord updates AR wordbook
+arScanDc --> db:9.Update ar_scan_words by user+asset
+palaceDc --> palaceAs:added=false
+else Asset exists in another palace
+palaceDc --> db:7.Move latest memory_palace_words to target palace
+palaceDc --> db:8.Update previous/new palace word_count and cover
+palaceDc --> arScanDc:9.recordWord syncs firstPalaceId and sceneName
+palaceDc --> palaceAs:added=true
+else Brand new word
+palaceDc --> db:7.Insert memory_palace_words
+palaceDc --> db:8.Increment palace.word_count and set cover if needed
+palaceDc --> arScanDc:9.recordWord inserts ar_scan_words
+arScanDc --> db:10.Unique key(user_pk_id, word_asset_id)
+palaceDc --> palaceAs:added=true
+end
+palaceDc --> warmup:11.afterCommit warm up word asset
+palaceDc --> imageAsync:12.afterCommit enhance marked image
+imageAsync --> imageAsync:13.AI image edit; fallback local white crayon outline
+imageAsync --> oss:14.Upload enhanced image
+imageAsync --> db:15.Update sourceImageUrl and coverUrl only if original is current
+palaceAs --> client:Return palaceId, palaceWordId, wordCount, added
+end
+end
+
+==view / manage==
+client --> palaceAs:POST /api/memory-palace/list or search
+palaceAs --> palaceDc:1.Page/search user palaces
+palaceDc --> db:2.Read palaces by sort_order and update_time
+palaceAs --> client:Return palaces, cover, latest photos, word count
+
+client --> palaceAs:POST /api/memory-palace/word/page
+palaceAs --> palaceDc:1.Verify palace ownership
+palaceDc --> db:2.Join word_assets and project cards by user language pair
+palaceAs --> client:Return palace word page
+
+alt Move palace word
+client --> palaceAs:POST /api/memory-palace/word/move
+palaceAs --> palaceDc:moveWord(userPkId, palaceWordId, targetPalaceId)
+palaceDc --> db:Verify source and target palace ownership
+alt Target palace already has same asset
+palaceDc --> db:Merge into target row and delete source row
+else No duplicate in target palace
+palaceDc --> db:Update palace_id
+end
+palaceDc --> db:Update both word_count values
+palaceDc --> arScanDc:Sync firstPalaceId and sceneName
+end
+
+alt Delete palace word
+client --> palaceAs:POST /api/memory-palace/word/delete
+palaceAs --> palaceDc:deleteWord(userPkId, palaceWordId)
+palaceDc --> db:Delete memory_palace_words and decrement word_count
+alt User has no remaining row for this word_asset_id
+palaceDc --> arScanDc:removeWord(userPkId, wordAssetId)
+arScanDc --> db:Delete ar_scan_words
+end
+end
+
+==ar scan wordbook==
+client --> interceptor:POST /api/ar-scan/word/page
+interceptor --> arScanDc:pageWords(userPkId, keyword, page)
+arScanDc --> db:Query ar_scan_words join word_assets
+arScanDc --> client:Return scan wordbook page
+
+note left
+The AR scan wordbook is not a raw scan log.
+For one user, each word_asset_id has only one ar_scan_words row.
+It keeps the latest scene, image, and firstPalaceId for history and home stats.
+end note
+@enduml

@@ -24,6 +24,7 @@
 | 修改密码 | `POST /api/user/password/update` | [user-password-update.md](user-password-update.md) |
 | 用户偏好查询 | `POST /api/user/preference/info` | [user-preference-info.md](user-preference-info.md) |
 | 用户偏好修改 | `POST /api/user/preference/update` | [user-preference-update.md](user-preference-update.md) |
+| 公开图床上传 | `POST /lingolens/oss/image/upload` | [oss-upload.md](oss-upload.md) |
 | 通用上传 | `POST /lingolens/oss/upload` | [oss-upload.md](oss-upload.md) |
 | 首页信息 | `POST /api/home/index` | [home-index.md](home-index.md) |
 | 可见菜单 | `POST /api/app/menu/visible-list` | [app-menu-visible-list.md](app-menu-visible-list.md) |

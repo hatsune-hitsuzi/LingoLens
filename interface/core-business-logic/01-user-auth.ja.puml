@@ -1,0 +1,85 @@
+﻿@startuml
+skinparam backgroundColor #EEEBDC
+skinparam handwritten true
+skinparam sequence {
+ArrowColor DeepSkyBlue
+ActorBorderColor DeepSkyBlue
+LifeLineBorderColor blue
+LifeLineBackgroundColor #A9DCDF
+
+ParticipantBorderColor DeepSkyBlue
+ParticipantBackgroundColor DodgerBlue
+ParticipantFontName Impact
+ParticipantFontSize 17
+ParticipantFontColor #A9DCDF
+
+ActorBackgroundColor aqua
+ActorFontColor DeepSkyBlue
+ActorFontSize 17
+ActorFontName Aapex
+}
+
+title LingoLens コア業務フロー 1 - ユーザーログインと認証
+
+actor ユーザー as user
+participant モバイル端末 as client
+participant UserAuthService as authAs
+participant UserAuthManager as authDc
+participant UserTokenInterceptor as interceptor
+participant UserAccountService as accountAs
+participant UserPreferenceService as preferenceAs
+participant UserPreferenceManager as preferenceDc
+database "PostgreSQL\nusers" as db
+database "Redis" as redis
+
+alt <size:18>登録
+user --> client:ニックネーム、アバター、パスワード、メールを入力
+client --> authAs:POST /lingolens/user/register
+authAs --> authAs:1.JSON解析 + JSR303検証 + 登録ルール検証
+authAs --> redis:2.ニックネーム登録ロック取得\nlock:user:register:nickname:{nickname}
+alt lock-USER_REGISTER_NICKNAME_LOCK
+authAs --> db:3.nickname重複チェック
+alt 既に存在する
+authAs --> client:fail("nickname already exists")
+else 利用可能
+authAs --> authDc:4.内部id、8桁user_id、BCryptハッシュを生成
+authDc --> db:5.usersへ挿入
+authAs --> client:success
+end
+end
+end
+
+==login==
+client --> authAs:POST /lingolens/user/login
+authAs --> authAs:1.JSON解析とaccount/password検証
+authAs --> db:2.user_id、nickname、emailの順でユーザー検索
+authAs --> authDc:3.BCryptでパスワード検証
+alt ログイン成功
+authDc --> authDc:4.HS256 JWT(userPkId, TTL=7日)生成
+authDc --> redis:5.auth:token:{token}=users.id, TTL=7日
+authAs --> client:tokenとtokenExpireAtを返却
+else アカウントまたはパスワード不正
+authAs --> client:fail("account or password is invalid")
+end
+
+==protected api==
+client --> interceptor:/api/** を呼び出し\nAuthorization: Bearer token または token header
+interceptor --> redis:1.auth:token:{token}を読む
+alt tokenなし、または期限切れ
+interceptor --> client:BaseResponse.fail("login expired")
+else token有効
+interceptor --> interceptor:2.UserContext.setUserId(users.id)
+client --> preferenceAs:POST /api/user/preference/info or update
+preferenceAs --> preferenceDc:3.言語ペア、UI言語、テーマを参照/更新
+preferenceDc --> db:4.usersのsource/target/ui/themeを読み書き
+client --> accountAs:POST /api/user/logout
+accountAs --> redis:5.auth:token:{token}を削除
+end
+
+note left
+認証境界：
+1. Spring Securityは全リクエストをpermitAll。
+2. 実際のログイン状態はUserTokenInterceptorが/api/**で判定。
+3. /lingolens/user/register と /lingolens/user/login はこのInterceptor対象外。
+end note
+@enduml
