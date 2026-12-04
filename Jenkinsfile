@@ -18,12 +18,15 @@ pipeline {
         booleanParam(name: 'DEPLOY_DOCKER', defaultValue: false, description: 'Build Docker image and restart the app container.')
         string(name: 'DOCKER_IMAGE_NAME', defaultValue: 'lingolens', description: 'Docker image name used on the Jenkins agent.')
         string(name: 'DOCKER_HOST_PORT', defaultValue: '18080', description: 'Host port mapped to container port 8080.')
+        string(name: 'LLM_GROUNDING_INVOKE_URL', defaultValue: '', description: 'Required Cosmos3 Nano Reasoner /v1/chat/completions endpoint.')
+        string(name: 'LLM_ENRICHMENT_INVOKE_URL', defaultValue: 'https://api.openai.com/v1/chat/completions', description: 'GPT-6 Luna Chat Completions endpoint.')
     }
 
     environment {
         MAVEN_REPO_LOCAL = '.m2/repository'
         NEXUS_CREDENTIALS_ID = 'nexus-admin'
         LLM_AUTHORIZATION_CREDENTIALS_ID = 'lingolens-llm-authorization'
+        OPENAI_LLM_AUTHORIZATION_CREDENTIALS_ID = 'lingolens-openai-llm-authorization'
         APP_CONTAINER_NAME = 'lingolens-app'
         APP_CONTAINER_PORT = '8080'
     }
@@ -186,6 +189,15 @@ void validateDockerConfig() {
     if (port < 1 || port > 65535) {
         error("DOCKER_HOST_PORT is out of range: ${hostPort}")
     }
+    validateHttpUrl('LLM_GROUNDING_INVOKE_URL', params.LLM_GROUNDING_INVOKE_URL)
+    validateHttpUrl('LLM_ENRICHMENT_INVOKE_URL', params.LLM_ENRICHMENT_INVOKE_URL)
+}
+
+void validateHttpUrl(String name, String value) {
+    String normalized = value == null ? '' : value.trim()
+    if (!(normalized ==~ /^https?:\/\/[^\s]+$/)) {
+        error("${name} must be a non-empty HTTP(S) URL: ${normalized}")
+    }
 }
 
 void dockerBuild() {
@@ -207,11 +219,15 @@ void dockerDeploy() {
     validateDockerConfig()
     String image = dockerImageTag()
     String hostPort = dockerHostPort()
-    withCredentials([string(
-            credentialsId: env.LLM_AUTHORIZATION_CREDENTIALS_ID,
-            variable: 'LINGOLENS_LLM_AUTHORIZATION'
-    )]) {
-        sh """
+    withEnv([
+            "LLM_GROUNDING_INVOKE_URL=${params.LLM_GROUNDING_INVOKE_URL.trim()}",
+            "LLM_ENRICHMENT_INVOKE_URL=${params.LLM_ENRICHMENT_INVOKE_URL.trim()}"
+    ]) {
+        withCredentials([
+                string(credentialsId: env.LLM_AUTHORIZATION_CREDENTIALS_ID, variable: 'NVIDIA_LLM_AUTHORIZATION'),
+                string(credentialsId: env.OPENAI_LLM_AUTHORIZATION_CREDENTIALS_ID, variable: 'OPENAI_LLM_AUTHORIZATION')
+        ]) {
+            sh """
             docker stop ${env.APP_CONTAINER_NAME} >/dev/null 2>&1 || true
             docker rm ${env.APP_CONTAINER_NAME} >/dev/null 2>&1 || true
             docker run -d \\
@@ -220,19 +236,21 @@ void dockerDeploy() {
                 -p ${hostPort}:${env.APP_CONTAINER_PORT} \\
                 -e TZ=Asia/Shanghai \\
                 -e LINGOLENS_LLM_ENABLED=true \\
-                -e LINGOLENS_LLM_AUTHORIZATION="\$LINGOLENS_LLM_AUTHORIZATION" \\
-                -e LINGOLENS_LLM_GROUNDING_AUTHORIZATION="\$LINGOLENS_LLM_AUTHORIZATION" \\
-                -e LINGOLENS_LLM_GROUNDING_MODEL=minimaxai/minimax-m3 \\
+                -e LINGOLENS_LLM_GROUNDING_INVOKE_URL="\$LLM_GROUNDING_INVOKE_URL" \\
+                -e LINGOLENS_LLM_GROUNDING_AUTHORIZATION="\$NVIDIA_LLM_AUTHORIZATION" \\
+                -e LINGOLENS_LLM_GROUNDING_MODEL=nvidia/cosmos3-nano-reasoner \\
                 -e LINGOLENS_LLM_GROUNDING_MAX_TOKENS=400 \\
                 -e LINGOLENS_LLM_GROUNDING_TEMPERATURE=0 \\
-                -e LINGOLENS_LLM_ENRICHMENT_AUTHORIZATION="\$LINGOLENS_LLM_AUTHORIZATION" \\
-                -e LINGOLENS_LLM_ENRICHMENT_MODEL=minimaxai/minimax-m3 \\
+                -e LINGOLENS_LLM_ENRICHMENT_INVOKE_URL="\$LLM_ENRICHMENT_INVOKE_URL" \\
+                -e LINGOLENS_LLM_ENRICHMENT_AUTHORIZATION="\$OPENAI_LLM_AUTHORIZATION" \\
+                -e LINGOLENS_LLM_ENRICHMENT_MODEL=gpt-6-luna \\
                 -e LINGOLENS_LLM_ENRICHMENT_MAX_TOKENS=2400 \\
                 -e LINGOLENS_LLM_ENRICHMENT_TEMPERATURE=0.1 \\
                 -e LINGOLENS_LLM_REQUEST_TIMEOUT_SECONDS=90 \\
                 -e LINGOLENS_LLM_STREAM_TIMEOUT_SECONDS=90 \\
                 ${image}
             docker ps --filter "name=${env.APP_CONTAINER_NAME}"
-        """
+            """
+        }
     }
 }

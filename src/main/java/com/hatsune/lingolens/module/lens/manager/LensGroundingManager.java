@@ -112,7 +112,7 @@ public class LensGroundingManager {
             JSONObject item = generated.getJSONObject(index);
             LensGroundingNodeDTO node = normalizeNode(item, sourceLanguage, targetLanguage, imageWidth, imageHeight);
             if (node != null) {
-                deduplicated.put(node.getId(), node);
+                deduplicated.putIfAbsent(deduplicationKey(node), node);
             }
         }
         log.info("lens grounding llm recognize finished, rawCount={}, acceptedCount={}, ids={}",
@@ -149,10 +149,13 @@ public class LensGroundingManager {
             }
             JSONObject item = parseLineObject(line);
             LensGroundingNodeDTO node = normalizeNode(item, sourceLanguage, targetLanguage, imageWidth, imageHeight);
-            if (node == null || emitted.contains(node.getId())) {
+            if (node == null) {
                 return;
             }
-            emitted.add(node.getId());
+            String deduplicationKey = deduplicationKey(node);
+            if (!emitted.add(deduplicationKey)) {
+                return;
+            }
             onNode.accept(node);
         });
         log.info("lens grounding llm stream recognize finished, emittedCount={}, ids={}", emitted.size(), emitted);
@@ -344,6 +347,12 @@ public class LensGroundingManager {
                 .toLowerCase(Locale.ROOT)
                 .replaceAll("[^a-z0-9]+", "-")
                 .replaceAll("^-|-$", "");
+    }
+
+    private String deduplicationKey(LensGroundingNodeDTO node) {
+        String englishLabel = node.getLabels() == null ? "" : node.getLabels().get("en");
+        String normalizedLabel = normalizeId(englishLabel);
+        return StringUtils.hasText(normalizedLabel) ? normalizedLabel : node.getId();
     }
 
     private String trim(String value) {

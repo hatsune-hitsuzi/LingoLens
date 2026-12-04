@@ -42,10 +42,7 @@ public class LingoLensLlmClient {
     private final LingoLensLlmProperties properties;
 
     public boolean available() {
-        return properties.isEnabled()
-                && (StringUtils.hasText(properties.authorizationHeader())
-                || StringUtils.hasText(properties.groundingAuthorizationHeader())
-                || StringUtils.hasText(properties.enrichmentAuthorizationHeader()));
+        return properties.enrichmentAvailable();
     }
 
     public JSONObject completeJson(String systemPrompt, String userPrompt) {
@@ -75,16 +72,15 @@ public class LingoLensLlmClient {
                     properties.enrichmentEndpoint(),
                     request.getBooleanValue("stream"),
                     StringUtils.hasText(imageUrl),
-                    request.getInteger("max_tokens"),
+                    requestMaxTokens(request),
                     request.getDouble("temperature"),
                     safeLength(systemPrompt),
                     safeLength(userPrompt));
-            HttpRequest httpRequest = HttpRequest.newBuilder()
-                    .uri(URI.create(properties.enrichmentEndpoint()))
+            HttpRequest httpRequest = requestBuilder(
+                    properties.enrichmentEndpoint(),
+                    "application/json",
+                    properties.enrichmentAuthorizationHeader())
                     .timeout(Duration.ofSeconds(normalizeTimeout(properties.getRequestTimeoutSeconds(), 90)))
-                    .header("Content-Type", "application/json")
-                    .header("Accept", "application/json")
-                    .header("Authorization", properties.enrichmentAuthorizationHeader())
                     .POST(HttpRequest.BodyPublishers.ofString(request.toJSONString()))
                     .build();
             HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
@@ -128,16 +124,15 @@ public class LingoLensLlmClient {
                     properties.groundingModel(),
                     properties.groundingEndpoint(),
                     StringUtils.hasText(imageUrl),
-                    request.getInteger("max_tokens"),
+                    requestMaxTokens(request),
                     request.getDouble("temperature"),
                     safeLength(systemPrompt),
                     safeLength(userPrompt));
-            HttpRequest httpRequest = HttpRequest.newBuilder()
-                    .uri(URI.create(properties.groundingEndpoint()))
+            HttpRequest httpRequest = requestBuilder(
+                    properties.groundingEndpoint(),
+                    "application/json",
+                    properties.groundingAuthorizationHeader())
                     .timeout(Duration.ofSeconds(normalizeTimeout(properties.getRequestTimeoutSeconds(), 90)))
-                    .header("Content-Type", "application/json")
-                    .header("Accept", "application/json")
-                    .header("Authorization", properties.groundingAuthorizationHeader())
                     .POST(HttpRequest.BodyPublishers.ofString(request.toJSONString()))
                     .build();
             HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
@@ -165,28 +160,33 @@ public class LingoLensLlmClient {
                                        String userPrompt,
                                        String imageUrl,
                                        Consumer<String> onLine) {
-        if (!available() || onLine == null) {
+        if (!properties.groundingAvailable() || onLine == null) {
             log.warn("llm stream request skipped, enabled={}, endpointConfigured={}, authorizationConfigured={}, hasLineConsumer={}",
                     properties.isEnabled(),
-                    StringUtils.hasText(properties.endpoint()),
-                    StringUtils.hasText(properties.authorizationHeader()),
+                    StringUtils.hasText(properties.groundingEndpoint()),
+                    StringUtils.hasText(properties.groundingAuthorizationHeader()),
                     onLine != null);
             return;
         }
         try {
-            JSONObject request = buildStreamRequest(systemPrompt, userPrompt, imageUrl);
+            JSONObject request = buildStreamRequest(
+                    systemPrompt,
+                    userPrompt,
+                    imageUrl,
+                    properties.groundingModel(),
+                    properties.groundingMaxTokens(),
+                    properties.groundingTemperature());
             log.info("llm stream request start, model={}, endpoint={}, imagePresent={}, systemPromptLength={}, userPromptLength={}",
-                    properties.getModel(),
-                    properties.endpoint(),
+                    properties.groundingModel(),
+                    properties.groundingEndpoint(),
                     StringUtils.hasText(imageUrl),
                     safeLength(systemPrompt),
                     safeLength(userPrompt));
-            HttpRequest httpRequest = HttpRequest.newBuilder()
-                    .uri(URI.create(properties.endpoint()))
+            HttpRequest httpRequest = requestBuilder(
+                    properties.groundingEndpoint(),
+                    "text/event-stream",
+                    properties.groundingAuthorizationHeader())
                     .timeout(Duration.ofSeconds(normalizeTimeout(properties.getStreamTimeoutSeconds(), 90)))
-                    .header("Content-Type", "application/json")
-                    .header("Accept", "text/event-stream")
-                    .header("Authorization", properties.authorizationHeader())
                     .POST(HttpRequest.BodyPublishers.ofString(request.toJSONString()))
                     .build();
             HttpResponse<InputStream> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
@@ -226,16 +226,15 @@ public class LingoLensLlmClient {
                     properties.groundingModel(),
                     properties.groundingEndpoint(),
                     StringUtils.hasText(imageUrl),
-                    request.getInteger("max_tokens"),
+                    requestMaxTokens(request),
                     request.getDouble("temperature"),
                     safeLength(systemPrompt),
                     safeLength(userPrompt));
-            HttpRequest httpRequest = HttpRequest.newBuilder()
-                    .uri(URI.create(properties.groundingEndpoint()))
+            HttpRequest httpRequest = requestBuilder(
+                    properties.groundingEndpoint(),
+                    "text/event-stream",
+                    properties.groundingAuthorizationHeader())
                     .timeout(Duration.ofSeconds(normalizeTimeout(properties.getStreamTimeoutSeconds(), 90)))
-                    .header("Content-Type", "application/json")
-                    .header("Accept", "text/event-stream")
-                    .header("Authorization", properties.groundingAuthorizationHeader())
                     .POST(HttpRequest.BodyPublishers.ofString(request.toJSONString()))
                     .build();
             HttpResponse<InputStream> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
@@ -258,9 +257,16 @@ public class LingoLensLlmClient {
                                     boolean stream) {
         JSONObject request = new JSONObject();
         request.put("model", model);
-        request.put("max_tokens", maxTokens);
-        request.put("temperature", temperature);
-        request.put("top_p", properties.getTopP());
+        if (isGpt6Model(model)) {
+            request.put("max_completion_tokens", maxTokens);
+            request.put("reasoning_effort", "none");
+            request.put("temperature", temperature);
+            request.put("top_p", properties.getTopP());
+        } else {
+            request.put("max_tokens", maxTokens);
+            request.put("temperature", temperature);
+            request.put("top_p", properties.getTopP());
+        }
         request.put("stream", stream);
         request.put("response_format", Map.of("type", properties.responseFormatType()));
         request.put("messages", List.of(
@@ -270,18 +276,41 @@ public class LingoLensLlmClient {
         return request;
     }
 
-    private JSONObject buildStreamRequest(String systemPrompt, String userPrompt, String imageUrl) {
-        JSONObject request = new JSONObject();
-        request.put("model", properties.getModel());
-        request.put("max_tokens", 200);
-        request.put("temperature", 0);
-        request.put("top_p", properties.getTopP());
-        request.put("stream", true);
-        request.put("reasoning_effort", "low");
-        request.put("messages", List.of(
-                Map.of("role", "system", "content", systemPrompt),
-                Map.of("role", "user", "content", userContent(userPrompt, imageUrl))
-        ));
+    private HttpRequest.Builder requestBuilder(String endpoint, String accept, String authorization) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create(endpoint))
+                .header("Content-Type", "application/json")
+                .header("Accept", accept);
+        if (StringUtils.hasText(authorization)) {
+            builder.header("Authorization", authorization);
+        }
+        return builder;
+    }
+
+    private boolean isGpt6Model(String model) {
+        return StringUtils.hasText(model) && model.trim().toLowerCase().startsWith("gpt-6");
+    }
+
+    private Integer requestMaxTokens(JSONObject request) {
+        Integer maxTokens = request.getInteger("max_completion_tokens");
+        return maxTokens == null ? request.getInteger("max_tokens") : maxTokens;
+    }
+
+    private JSONObject buildStreamRequest(String systemPrompt,
+                                          String userPrompt,
+                                          String imageUrl,
+                                          String model,
+                                          int maxTokens,
+                                          double temperature) {
+        JSONObject request = buildRequest(
+                systemPrompt,
+                userPrompt,
+                imageUrl,
+                model,
+                maxTokens,
+                temperature,
+                true);
+        request.remove("response_format");
         return request;
     }
 

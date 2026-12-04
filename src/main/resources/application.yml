@@ -21,22 +21,22 @@ lingolens:
         ja: ""
   llm:
     enabled: ${LINGOLENS_LLM_ENABLED:false}
-    invoke-url: ${LINGOLENS_LLM_INVOKE_URL:https://integrate.api.nvidia.com/v1/chat/completions}
+    invoke-url: ${LINGOLENS_LLM_INVOKE_URL:https://api.openai.com/v1/chat/completions}
     authorization: ${LINGOLENS_LLM_AUTHORIZATION:}
-    model: ${LINGOLENS_LLM_MODEL:stepfun-ai/step-3.7-flash}
+    model: ${LINGOLENS_LLM_MODEL:gpt-6-luna}
     max-tokens: ${LINGOLENS_LLM_MAX_TOKENS:16384}
     temperature: ${LINGOLENS_LLM_TEMPERATURE:1.0}
     top-p: ${LINGOLENS_LLM_TOP_P:0.95}
     grounding-invoke-url: ${LINGOLENS_LLM_GROUNDING_INVOKE_URL:}
     grounding-authorization: ${LINGOLENS_LLM_GROUNDING_AUTHORIZATION:}
     grounding-api-key: ${LINGOLENS_LLM_GROUNDING_API_KEY:}
-    grounding-model: ${LINGOLENS_LLM_GROUNDING_MODEL:minimaxai/minimax-m3}
+    grounding-model: ${LINGOLENS_LLM_GROUNDING_MODEL:nvidia/cosmos3-nano-reasoner}
     grounding-max-tokens: ${LINGOLENS_LLM_GROUNDING_MAX_TOKENS:400}
     grounding-temperature: ${LINGOLENS_LLM_GROUNDING_TEMPERATURE:0}
-    enrichment-invoke-url: ${LINGOLENS_LLM_ENRICHMENT_INVOKE_URL:}
+    enrichment-invoke-url: ${LINGOLENS_LLM_ENRICHMENT_INVOKE_URL:https://api.openai.com/v1/chat/completions}
     enrichment-authorization: ${LINGOLENS_LLM_ENRICHMENT_AUTHORIZATION:}
     enrichment-api-key: ${LINGOLENS_LLM_ENRICHMENT_API_KEY:}
-    enrichment-model: ${LINGOLENS_LLM_ENRICHMENT_MODEL:minimaxai/minimax-m3}
+    enrichment-model: ${LINGOLENS_LLM_ENRICHMENT_MODEL:gpt-6-luna}
     enrichment-max-tokens: ${LINGOLENS_LLM_ENRICHMENT_MAX_TOKENS:2400}
     enrichment-temperature: ${LINGOLENS_LLM_ENRICHMENT_TEMPERATURE:0.1}
     image-edit-invoke-url: ${LINGOLENS_LLM_IMAGE_EDIT_INVOKE_URL:}
@@ -89,7 +89,7 @@ lingolens:
         }
       }
     word-system-prompt: |
-      You are minimaxai/minimax-m3 acting as a senior trilingual lexicographer for a language learning app.
+      You are a senior trilingual lexicographer for a language learning app.
       Return one raw JSON object only. No markdown, no prose, no chain-of-thought.
 
       Required fields:

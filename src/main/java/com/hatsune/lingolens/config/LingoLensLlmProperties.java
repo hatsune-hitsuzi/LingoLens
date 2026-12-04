@@ -30,7 +30,7 @@ public class LingoLensLlmProperties {
 
     private String apiKey = "";
 
-    private String model = "stepfun-ai/step-3.7-flash";
+    private String model = "gpt-6-luna";
 
     private int maxTokens = 16384;
 
@@ -58,7 +58,7 @@ public class LingoLensLlmProperties {
 
     private String groundingApiKey = "";
 
-    private String groundingModel = "minimaxai/minimax-m3";
+    private String groundingModel = "nvidia/cosmos3-nano-reasoner";
 
     private int groundingMaxTokens = 400;
 
@@ -70,7 +70,7 @@ public class LingoLensLlmProperties {
 
     private String enrichmentApiKey = "";
 
-    private String enrichmentModel = "minimaxai/minimax-m3";
+    private String enrichmentModel = "gpt-6-luna";
 
     private int enrichmentMaxTokens = 2400;
 
@@ -97,7 +97,7 @@ public class LingoLensLlmProperties {
     }
 
     public String groundingEndpoint() {
-        return endpoint(groundingInvokeUrl);
+        return StringUtils.hasText(groundingInvokeUrl) ? groundingInvokeUrl.trim() : "";
     }
 
     public String groundingAuthorizationHeader() {
@@ -118,8 +118,7 @@ public class LingoLensLlmProperties {
 
     public boolean groundingAvailable() {
         return enabled
-                && StringUtils.hasText(groundingEndpoint())
-                && StringUtils.hasText(groundingAuthorizationHeader());
+                && StringUtils.hasText(groundingEndpoint());
     }
 
     public String enrichmentEndpoint() {
