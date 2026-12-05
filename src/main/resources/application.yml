@@ -27,12 +27,14 @@ lingolens:
     max-tokens: ${LINGOLENS_LLM_MAX_TOKENS:16384}
     temperature: ${LINGOLENS_LLM_TEMPERATURE:1.0}
     top-p: ${LINGOLENS_LLM_TOP_P:0.95}
-    grounding-invoke-url: ${LINGOLENS_LLM_GROUNDING_INVOKE_URL:}
+    grounding-invoke-url: ${LINGOLENS_LLM_GROUNDING_INVOKE_URL:https://generativelanguage.googleapis.com/v1beta}
     grounding-authorization: ${LINGOLENS_LLM_GROUNDING_AUTHORIZATION:}
     grounding-api-key: ${LINGOLENS_LLM_GROUNDING_API_KEY:}
-    grounding-model: ${LINGOLENS_LLM_GROUNDING_MODEL:nvidia/cosmos3-nano-reasoner}
-    grounding-max-tokens: ${LINGOLENS_LLM_GROUNDING_MAX_TOKENS:400}
-    grounding-temperature: ${LINGOLENS_LLM_GROUNDING_TEMPERATURE:0}
+    grounding-provider: ${LINGOLENS_LLM_GROUNDING_PROVIDER:gemini}
+    grounding-model: ${LINGOLENS_LLM_GROUNDING_MODEL:gemini-3.5-flash-lite}
+    grounding-fallback-model: ${LINGOLENS_LLM_GROUNDING_FALLBACK_MODEL:gemini-flash-lite-latest}
+    grounding-max-tokens: ${LINGOLENS_LLM_GROUNDING_MAX_TOKENS:600}
+    grounding-temperature: ${LINGOLENS_LLM_GROUNDING_TEMPERATURE:0.1}
     enrichment-invoke-url: ${LINGOLENS_LLM_ENRICHMENT_INVOKE_URL:https://api.openai.com/v1/chat/completions}
     enrichment-authorization: ${LINGOLENS_LLM_ENRICHMENT_AUTHORIZATION:}
     enrichment-api-key: ${LINGOLENS_LLM_ENRICHMENT_API_KEY:}

@@ -6,31 +6,33 @@
 
 | 功能 | 配置前缀 | 模型 |
 | --- | --- | --- |
-| 图片物体识别、气泡定位 | `grounding-*` | `nvidia/cosmos3-nano-reasoner` |
+| 图片物体识别、气泡定位 | `grounding-*` | `gemini-3.5-flash-lite` |
 | 单词卡释义、例句和多语言补全 | `enrichment-*` | `gpt-6-luna` |
 
 ```yaml
 lingolens:
   llm:
     enabled: ${LINGOLENS_LLM_ENABLED:false}
-    grounding-invoke-url: ${LINGOLENS_LLM_GROUNDING_INVOKE_URL:}
-    grounding-authorization: ${LINGOLENS_LLM_GROUNDING_AUTHORIZATION:}
-    grounding-model: ${LINGOLENS_LLM_GROUNDING_MODEL:nvidia/cosmos3-nano-reasoner}
+    grounding-invoke-url: ${LINGOLENS_LLM_GROUNDING_INVOKE_URL:https://generativelanguage.googleapis.com/v1beta}
+    grounding-api-key: ${LINGOLENS_LLM_GROUNDING_API_KEY:}
+    grounding-provider: ${LINGOLENS_LLM_GROUNDING_PROVIDER:gemini}
+    grounding-model: ${LINGOLENS_LLM_GROUNDING_MODEL:gemini-3.5-flash-lite}
+    grounding-fallback-model: ${LINGOLENS_LLM_GROUNDING_FALLBACK_MODEL:gemini-flash-lite-latest}
     enrichment-invoke-url: ${LINGOLENS_LLM_ENRICHMENT_INVOKE_URL:https://api.openai.com/v1/chat/completions}
     enrichment-authorization: ${LINGOLENS_LLM_ENRICHMENT_AUTHORIZATION:}
     enrichment-model: ${LINGOLENS_LLM_ENRICHMENT_MODEL:gpt-6-luna}
 ```
 
-`Cosmos3 Nano Reasoner` 的 `grounding-invoke-url` 必须填写实际可访问的 OpenAI-compatible
-`/v1/chat/completions` 地址。该地址不会回退到 OpenAI，避免把 NVIDIA 模型名误发给 OpenAI。
-自托管服务不需要鉴权时，可以不设置 `grounding-authorization`。
+物体识别使用 Gemini 原生 `generateContent` 请求。后端会下载图片、压缩到长边 768px，
+通过 `inline_data` 发送，并把 Gemini 返回的 0-1000 `box_2d` 转成前端使用的百分比坐标。
+首选模型请求失败时，会自动回退到 `gemini-flash-lite-latest`。
 
 ## 本地启动
 
 ```powershell
 $env:LINGOLENS_LLM_ENABLED="true"
-$env:LINGOLENS_LLM_GROUNDING_INVOKE_URL="https://your-cosmos-host/v1/chat/completions"
-$env:LINGOLENS_LLM_GROUNDING_AUTHORIZATION="Bearer <nvidia-or-provider-key>"
+$env:LINGOLENS_LLM_GROUNDING_INVOKE_URL="https://generativelanguage.googleapis.com/v1beta"
+$env:LINGOLENS_LLM_GROUNDING_API_KEY="<gemini-api-key>"
 $env:LINGOLENS_LLM_ENRICHMENT_INVOKE_URL="https://api.openai.com/v1/chat/completions"
 $env:LINGOLENS_LLM_ENRICHMENT_AUTHORIZATION="Bearer <openai-api-key>"
 ```
@@ -42,12 +44,12 @@ $env:LINGOLENS_LLM_ENRICHMENT_AUTHORIZATION="Bearer <openai-api-key>"
 
 Jenkins 构建页面需要填写：
 
-- `LLM_GROUNDING_INVOKE_URL`：Cosmos3 Nano Reasoner 服务地址。
+- `LLM_GROUNDING_INVOKE_URL`：Gemini Developer API 基础地址，通常无需修改。
 - `LLM_ENRICHMENT_INVOKE_URL`：默认是 OpenAI Chat Completions 地址。
 
 Jenkins Credentials 需要存在两个 Secret text：
 
-- `lingolens-llm-authorization`：NVIDIA/Cosmos 服务密钥，保留了原有凭据 ID。
+- `lingolens-gemini-api-key`：Google Gemini API key。
 - `lingolens-openai-llm-authorization`：OpenAI API key。
 
 `Jenkinsfile` 会把这些值分别注入 Docker，不再让两个供应商共用同一个地址或密钥。

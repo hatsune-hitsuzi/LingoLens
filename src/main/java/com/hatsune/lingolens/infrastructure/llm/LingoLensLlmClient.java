@@ -9,9 +9,16 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.awt.image.BufferedImage;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -19,13 +26,15 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * Minimal OpenAI-compatible chat client used by NVIDIA Integrate and similar
- * providers. The caller owns prompt design and JSON interpretation.
+ * LLM client for Gemini-native visual grounding and OpenAI-compatible word
+ * enrichment. The caller owns prompt design and JSON interpretation.
  *
  * @author hatsune_hitsuzi
  * @since 2026-06-15
@@ -108,6 +117,9 @@ public class LingoLensLlmClient {
                     StringUtils.hasText(properties.groundingAuthorizationHeader()));
             return new JSONArray();
         }
+        if (properties.geminiGrounding()) {
+            return parseGroundingContent(completeGeminiGrounding(systemPrompt, userPrompt, imageUrl));
+        }
         try {
             JSONObject request = buildRequest(
                     systemPrompt,
@@ -168,6 +180,10 @@ public class LingoLensLlmClient {
                     onLine != null);
             return;
         }
+        if (properties.geminiGrounding()) {
+            emitGeminiTextLines(systemPrompt, userPrompt, imageUrl, onLine);
+            return;
+        }
         try {
             JSONObject request = buildStreamRequest(
                     systemPrompt,
@@ -212,6 +228,10 @@ public class LingoLensLlmClient {
                     onLine != null);
             return;
         }
+        if (properties.geminiGrounding()) {
+            emitGeminiGroundingLines(systemPrompt, userPrompt, imageUrl, onLine);
+            return;
+        }
         try {
             JSONObject request = buildRequest(
                     systemPrompt,
@@ -246,6 +266,190 @@ public class LingoLensLlmClient {
         } catch (Exception e) {
             log.warn("llm grounding stream request failed", e);
         }
+    }
+
+    private void emitGeminiGroundingLines(String systemPrompt,
+                                          String userPrompt,
+                                          String imageUrl,
+                                          Consumer<String> onLine) {
+        JSONArray items = parseGroundingContent(completeGeminiGrounding(systemPrompt, userPrompt, imageUrl));
+        for (int index = 0; index < items.size(); index++) {
+            JSONObject item = items.getJSONObject(index);
+            if (item != null) {
+                onLine.accept(item.toJSONString());
+            }
+        }
+    }
+
+    private void emitGeminiTextLines(String systemPrompt,
+                                     String userPrompt,
+                                     String imageUrl,
+                                     Consumer<String> onLine) {
+        String content = stripJsonFence(completeGeminiGrounding(systemPrompt, userPrompt, imageUrl));
+        for (String line : content.split("\\R")) {
+            if (StringUtils.hasText(line)) {
+                onLine.accept(line.trim());
+            }
+        }
+    }
+
+    private String completeGeminiGrounding(String systemPrompt, String userPrompt, String imageUrl) {
+        try {
+            GeminiImage image = loadGeminiImage(imageUrl);
+            LinkedHashSet<String> models = new LinkedHashSet<>();
+            models.add(normalizeGeminiModel(properties.groundingModel()));
+            models.add(normalizeGeminiModel(properties.getGroundingFallbackModel()));
+            for (String model : models) {
+                if (!StringUtils.hasText(model)) {
+                    continue;
+                }
+                JSONObject request = buildGeminiRequest(systemPrompt, userPrompt, image);
+                String endpoint = geminiEndpoint(model);
+                Instant start = Instant.now();
+                log.info("gemini grounding request start, model={}, endpoint={}, imageBytes={}, maxTokens={}, temperature={}",
+                        model,
+                        endpoint,
+                        image.byteLength(),
+                        properties.groundingMaxTokens(),
+                        properties.groundingTemperature());
+                HttpRequest httpRequest = HttpRequest.newBuilder()
+                        .uri(URI.create(endpoint))
+                        .timeout(Duration.ofSeconds(normalizeTimeout(properties.getRequestTimeoutSeconds(), 90)))
+                        .header("Content-Type", "application/json; charset=utf-8")
+                        .header("Accept", "application/json")
+                        .header("x-goog-api-key", properties.groundingApiKeyValue())
+                        .POST(HttpRequest.BodyPublishers.ofString(request.toJSONString(), StandardCharsets.UTF_8))
+                        .build();
+                HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+                long elapsedMillis = Duration.between(start, Instant.now()).toMillis();
+                if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                    String content = geminiContent(response.body());
+                    log.info("gemini grounding request success, model={}, status={}, elapsedMillis={}, contentSnippet={}",
+                            model, response.statusCode(), elapsedMillis, snippet(content));
+                    return content;
+                }
+                log.warn("gemini grounding request failed, model={}, status={}, elapsedMillis={}, body={}",
+                        model, response.statusCode(), elapsedMillis, snippet(response.body()));
+            }
+        } catch (Exception e) {
+            log.warn("gemini grounding request failed", e);
+        }
+        return "";
+    }
+
+    private JSONObject buildGeminiRequest(String systemPrompt, String userPrompt, GeminiImage image) {
+        JSONArray parts = new JSONArray();
+        parts.add(Map.of("text", systemPrompt + "\n\n" + userPrompt));
+        if (image != null && StringUtils.hasText(image.base64())) {
+            parts.add(Map.of("inline_data", Map.of(
+                    "mime_type", image.mimeType(),
+                    "data", image.base64())));
+        }
+        JSONObject generationConfig = new JSONObject();
+        generationConfig.put("temperature", properties.groundingTemperature());
+        generationConfig.put("maxOutputTokens", properties.groundingMaxTokens());
+        generationConfig.put("thinkingConfig", Map.of("thinkingLevel", "MINIMAL"));
+        JSONObject request = new JSONObject();
+        request.put("contents", List.of(Map.of("parts", parts)));
+        request.put("generationConfig", generationConfig);
+        return request;
+    }
+
+    private GeminiImage loadGeminiImage(String imageReference) throws Exception {
+        if (!StringUtils.hasText(imageReference)) {
+            return new GeminiImage("", "", 0);
+        }
+        String reference = imageReference.trim();
+        byte[] bytes;
+        String mimeType;
+        if (reference.startsWith("data:")) {
+            int comma = reference.indexOf(',');
+            if (comma < 0) {
+                throw new IllegalArgumentException("Invalid image data URL");
+            }
+            String metadata = reference.substring("data:".length(), comma);
+            mimeType = metadata.split(";", 2)[0];
+            bytes = Base64.getDecoder().decode(reference.substring(comma + 1));
+        } else {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(reference))
+                    .timeout(Duration.ofSeconds(normalizeTimeout(properties.getRequestTimeoutSeconds(), 30)))
+                    .GET()
+                    .build();
+            HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new IllegalStateException("Image download failed with status " + response.statusCode());
+            }
+            bytes = response.body();
+            mimeType = response.headers().firstValue("Content-Type").orElse("image/jpeg").split(";", 2)[0];
+        }
+        return resizeGeminiImage(bytes, mimeType);
+    }
+
+    private GeminiImage resizeGeminiImage(byte[] bytes, String mimeType) throws Exception {
+        BufferedImage source = ImageIO.read(new ByteArrayInputStream(bytes));
+        if (source == null) {
+            return new GeminiImage(mimeType, Base64.getEncoder().encodeToString(bytes), bytes.length);
+        }
+        double scale = Math.min(1D, 768D / Math.max(source.getWidth(), source.getHeight()));
+        int width = Math.max(1, (int) Math.round(source.getWidth() * scale));
+        int height = Math.max(1, (int) Math.round(source.getHeight() * scale));
+        BufferedImage resized = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = resized.createGraphics();
+        try {
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(0, 0, width, height);
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            graphics.drawImage(source, 0, 0, width, height, null);
+        } finally {
+            graphics.dispose();
+        }
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ImageIO.write(resized, "jpg", output);
+        byte[] jpeg = output.toByteArray();
+        return new GeminiImage("image/jpeg", Base64.getEncoder().encodeToString(jpeg), jpeg.length);
+    }
+
+    private String geminiEndpoint(String model) {
+        String base = properties.groundingEndpoint().replaceAll("/+$", "");
+        int modelsIndex = base.indexOf("/models/");
+        if (modelsIndex >= 0) {
+            base = base.substring(0, modelsIndex);
+        }
+        return base + "/models/" + normalizeGeminiModel(model) + ":generateContent";
+    }
+
+    private String normalizeGeminiModel(String model) {
+        if (!StringUtils.hasText(model)) {
+            return "";
+        }
+        return model.trim().replaceFirst("^/+", "").replaceFirst("^models/", "");
+    }
+
+    private String geminiContent(String responseBody) {
+        JSONObject body = JSON.parseObject(responseBody);
+        JSONArray candidates = body.getJSONArray("candidates");
+        if (candidates == null || candidates.isEmpty()) {
+            return "";
+        }
+        JSONObject content = candidates.getJSONObject(0).getJSONObject("content");
+        if (content == null) {
+            return "";
+        }
+        JSONArray parts = content.getJSONArray("parts");
+        StringBuilder result = new StringBuilder();
+        if (parts != null) {
+            for (int index = 0; index < parts.size(); index++) {
+                JSONObject part = parts.getJSONObject(index);
+                if (part != null && !part.getBooleanValue("thought") && StringUtils.hasText(part.getString("text"))) {
+                    result.append(part.getString("text"));
+                }
+            }
+        }
+        return result.toString();
+    }
+
+    private record GeminiImage(String mimeType, String base64, int byteLength) {
     }
 
     private JSONObject buildRequest(String systemPrompt,
@@ -340,13 +544,35 @@ public class LingoLensLlmClient {
     }
 
     private JSONArray parseChatJsonArray(String responseBody) {
-        String content = stripJsonFence(chatContent(responseBody));
+        return parseGroundingContent(chatContent(responseBody));
+    }
+
+    private JSONArray parseGroundingContent(String rawContent) {
+        String content = stripJsonFence(StringUtils.hasText(rawContent) ? rawContent : "");
         if (!StringUtils.hasText(content)) {
             return new JSONArray();
         }
+        JSONArray lineItems = new JSONArray();
+        for (String line : content.split("\\R")) {
+            String candidate = line.trim();
+            if (!candidate.startsWith("{") || !candidate.endsWith("}")) {
+                continue;
+            }
+            try {
+                JSONObject item = JSON.parseObject(candidate);
+                if (item.getJSONObject("labels") != null) {
+                    lineItems.add(item);
+                }
+            } catch (Exception ignored) {
+                // Fall through to the wrapped-array repair logic below.
+            }
+        }
+        if (!lineItems.isEmpty()) {
+            return lineItems;
+        }
         if (content.startsWith("[") || content.contains("[")) {
             JSONArray array = parsePossiblyTruncatedJsonArray(content);
-            if (array != null) {
+            if (array != null && (array.isEmpty() || array.get(0) instanceof JSONObject)) {
                 return array;
             }
         }
