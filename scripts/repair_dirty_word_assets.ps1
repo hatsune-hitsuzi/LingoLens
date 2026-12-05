@@ -1,5 +1,5 @@
 param(
-    [string]$DbHost = $(if ($env:LINGOLENS_DB_HOST) { $env:LINGOLENS_DB_HOST } else { "159.75.140.18" }),
+    [string]$DbHost = $(if ($env:LINGOLENS_DB_HOST) { $env:LINGOLENS_DB_HOST } else { "hitsuzi.japaneast.cloudapp.azure.com" }),
     [string]$DbPort = $(if ($env:LINGOLENS_DB_PORT) { $env:LINGOLENS_DB_PORT } else { "5432" }),
     [string]$DbName = $(if ($env:LINGOLENS_DB_NAME) { $env:LINGOLENS_DB_NAME } else { "lingolens" }),
     [string]$DbUser = $(if ($env:LINGOLENS_DB_USER) { $env:LINGOLENS_DB_USER } else { "postgres" })

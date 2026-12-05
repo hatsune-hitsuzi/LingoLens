@@ -67,7 +67,7 @@ lingolens-app
 访问地址：
 
 ```text
-http://159.75.140.18:18080
+http://hitsuzi.japaneast.cloudapp.azure.com:18080
 ```
 
 Jenkinsfile 会执行：

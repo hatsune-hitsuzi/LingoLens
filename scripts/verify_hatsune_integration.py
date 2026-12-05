@@ -29,7 +29,7 @@ MOBILE_WORD_SCENE_DIR = PROJECT_ROOT / "Lingolens_mobile" / "assets" / "word_sce
 
 def connect():
     return pg.connect(
-        host=os.environ.get("LINGOLENS_DB_HOST", "159.75.140.18"),
+        host=os.environ.get("LINGOLENS_DB_HOST", "hitsuzi.japaneast.cloudapp.azure.com"),
         port=int(os.environ.get("LINGOLENS_DB_PORT", "5432")),
         database=os.environ.get("LINGOLENS_DB_NAME", "lingolens"),
         user=os.environ.get("LINGOLENS_DB_USER", "postgres"),

@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SQL_FILE="${PROJECT_DIR}/sql/20260624_repair_dirty_word_asset_payloads.sql"
 
-: "${LINGOLENS_DB_HOST:=159.75.140.18}"
+: "${LINGOLENS_DB_HOST:=hitsuzi.japaneast.cloudapp.azure.com}"
 : "${LINGOLENS_DB_PORT:=5432}"
 : "${LINGOLENS_DB_NAME:=lingolens}"
 : "${LINGOLENS_DB_USER:=postgres}"
