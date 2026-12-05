@@ -58,11 +58,15 @@ public class LingoLensLlmProperties {
 
     private String groundingApiKey = "";
 
-    private String groundingModel = "nvidia/cosmos3-nano-reasoner";
+    private String groundingProvider = "gemini";
 
-    private int groundingMaxTokens = 400;
+    private String groundingModel = "gemini-3.5-flash-lite";
 
-    private double groundingTemperature = 0.0D;
+    private String groundingFallbackModel = "gemini-flash-lite-latest";
+
+    private int groundingMaxTokens = 600;
+
+    private double groundingTemperature = 0.1D;
 
     private String enrichmentInvokeUrl = "";
 
@@ -104,6 +108,24 @@ public class LingoLensLlmProperties {
         return authorizationHeader(groundingAuthorization, groundingApiKey);
     }
 
+    public String groundingApiKeyValue() {
+        String value = StringUtils.hasText(groundingApiKey) ? groundingApiKey : groundingAuthorization;
+        if (!StringUtils.hasText(value)) {
+            value = StringUtils.hasText(apiKey) ? apiKey : authorization;
+        }
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String trimmed = value.trim();
+        return trimmed.regionMatches(true, 0, "Bearer ", 0, "Bearer ".length())
+                ? trimmed.substring("Bearer ".length()).trim()
+                : trimmed;
+    }
+
+    public boolean geminiGrounding() {
+        return "gemini".equalsIgnoreCase(groundingProvider == null ? "" : groundingProvider.trim());
+    }
+
     public String groundingModel() {
         return StringUtils.hasText(groundingModel) ? groundingModel.trim() : model;
     }
@@ -118,7 +140,8 @@ public class LingoLensLlmProperties {
 
     public boolean groundingAvailable() {
         return enabled
-                && StringUtils.hasText(groundingEndpoint());
+                && StringUtils.hasText(groundingEndpoint())
+                && (!geminiGrounding() || StringUtils.hasText(groundingApiKeyValue()));
     }
 
     public String enrichmentEndpoint() {

@@ -18,14 +18,14 @@ pipeline {
         booleanParam(name: 'DEPLOY_DOCKER', defaultValue: false, description: 'Build Docker image and restart the app container.')
         string(name: 'DOCKER_IMAGE_NAME', defaultValue: 'lingolens', description: 'Docker image name used on the Jenkins agent.')
         string(name: 'DOCKER_HOST_PORT', defaultValue: '18080', description: 'Host port mapped to container port 8080.')
-        string(name: 'LLM_GROUNDING_INVOKE_URL', defaultValue: '', description: 'Required Cosmos3 Nano Reasoner /v1/chat/completions endpoint.')
+        string(name: 'LLM_GROUNDING_INVOKE_URL', defaultValue: 'https://generativelanguage.googleapis.com/v1beta', description: 'Gemini Developer API base URL.')
         string(name: 'LLM_ENRICHMENT_INVOKE_URL', defaultValue: 'https://api.openai.com/v1/chat/completions', description: 'GPT-6 Luna Chat Completions endpoint.')
     }
 
     environment {
         MAVEN_REPO_LOCAL = '.m2/repository'
         NEXUS_CREDENTIALS_ID = 'nexus-admin'
-        LLM_AUTHORIZATION_CREDENTIALS_ID = 'lingolens-llm-authorization'
+        GEMINI_API_KEY_CREDENTIALS_ID = 'lingolens-gemini-api-key'
         OPENAI_LLM_AUTHORIZATION_CREDENTIALS_ID = 'lingolens-openai-llm-authorization'
         APP_CONTAINER_NAME = 'lingolens-app'
         APP_CONTAINER_PORT = '8080'
@@ -224,7 +224,7 @@ void dockerDeploy() {
             "LLM_ENRICHMENT_INVOKE_URL=${params.LLM_ENRICHMENT_INVOKE_URL.trim()}"
     ]) {
         withCredentials([
-                string(credentialsId: env.LLM_AUTHORIZATION_CREDENTIALS_ID, variable: 'NVIDIA_LLM_AUTHORIZATION'),
+                string(credentialsId: env.GEMINI_API_KEY_CREDENTIALS_ID, variable: 'GEMINI_API_KEY'),
                 string(credentialsId: env.OPENAI_LLM_AUTHORIZATION_CREDENTIALS_ID, variable: 'OPENAI_LLM_AUTHORIZATION')
         ]) {
             sh """
@@ -237,10 +237,12 @@ void dockerDeploy() {
                 -e TZ=Asia/Shanghai \\
                 -e LINGOLENS_LLM_ENABLED=true \\
                 -e LINGOLENS_LLM_GROUNDING_INVOKE_URL="\$LLM_GROUNDING_INVOKE_URL" \\
-                -e LINGOLENS_LLM_GROUNDING_AUTHORIZATION="\$NVIDIA_LLM_AUTHORIZATION" \\
-                -e LINGOLENS_LLM_GROUNDING_MODEL=nvidia/cosmos3-nano-reasoner \\
-                -e LINGOLENS_LLM_GROUNDING_MAX_TOKENS=400 \\
-                -e LINGOLENS_LLM_GROUNDING_TEMPERATURE=0 \\
+                -e LINGOLENS_LLM_GROUNDING_API_KEY="\$GEMINI_API_KEY" \\
+                -e LINGOLENS_LLM_GROUNDING_PROVIDER=gemini \\
+                -e LINGOLENS_LLM_GROUNDING_MODEL=gemini-3.5-flash-lite \\
+                -e LINGOLENS_LLM_GROUNDING_FALLBACK_MODEL=gemini-flash-lite-latest \\
+                -e LINGOLENS_LLM_GROUNDING_MAX_TOKENS=600 \\
+                -e LINGOLENS_LLM_GROUNDING_TEMPERATURE=0.1 \\
                 -e LINGOLENS_LLM_ENRICHMENT_INVOKE_URL="\$LLM_ENRICHMENT_INVOKE_URL" \\
                 -e LINGOLENS_LLM_ENRICHMENT_AUTHORIZATION="\$OPENAI_LLM_AUTHORIZATION" \\
                 -e LINGOLENS_LLM_ENRICHMENT_MODEL=gpt-6-luna \\

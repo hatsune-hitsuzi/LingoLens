@@ -33,15 +33,12 @@ public class LensGroundingManager {
             Stream results immediately. Output one complete JSON object per line as soon as each object is ready.
 
             Output schema for EACH LINE:
-            {"x":47,"y":52,"polygon":[[10,20],[35,18],[38,46],[12,48]],"labels":{"en":"figurine","zh":"simplified-chinese-noun","ja":"japanese-noun"}}
+            {"box_2d":[200,100,480,380],"labels":{"en":"figurine","zh":"simplified-chinese-noun","ja":"japanese-noun"}}
 
             Coordinate rules:
-            - x and y are the best bubble anchor for the VISIBLE OBJECT BODY, using normalized percentage coordinates from 0 to 100.
-            - x and y must be near the visual center of the object, not a polygon corner, not a label position, not a background point.
-            - The coordinate origin is the top-left corner of the full uploaded image. x grows to the right. y grows downward.
-            - polygon MUST use normalized percentage coordinates from 0 to 100.
-            - Do NOT output pixel coordinates such as 180, 560, or 720.
-            - The frontend will render directly as left:X%, top:Y%.
+            - box_2d is [ymin,xmin,ymax,xmax] using normalized integers from 0 to 1000.
+            - The box must tightly cover the visible object body.
+            - The coordinate origin is the top-left corner of the full uploaded image.
 
             Label rules:
             - Do NOT output id. labels.en is the only stable English identifier.
@@ -61,18 +58,12 @@ public class LensGroundingManager {
             You are a strict structured multimodal grounding gateway.
             Identify AT MOST 6 prominent, clear, distinct physical objects in the image.
 
-            Output raw JSON object only:
-            {
-              "nodes": [
-                {"x":47,"y":52,"polygon":[[10,20],[35,18],[38,46],[12,48]],"labels":{"en":"figurine","zh":"simplified-chinese-noun","ja":"japanese-noun"}}
-              ]
-            }
+            Output one compact JSON object per line:
+            {"box_2d":[200,100,480,380],"labels":{"en":"figurine","zh":"simplified-chinese-noun","ja":"japanese-noun"}}
 
             Rules:
-            - x and y are the best bubble anchor for the VISIBLE OBJECT BODY, using normalized percentage coordinates from 0 to 100.
-            - x and y must be near the visual center of the object, not a polygon corner, not a label position, not a background point.
-            - The coordinate origin is the top-left corner of the full uploaded image. x grows to the right. y grows downward.
-            - polygon MUST use normalized percentage coordinates from 0 to 100.
+            - box_2d is [ymin,xmin,ymax,xmax] using normalized integers from 0 to 1000.
+            - The box must tightly cover the visible object body.
             - Do NOT output id.
             - Do NOT output phonetics.
             - labels.en is the lowercase English identifier.
@@ -94,9 +85,8 @@ public class LensGroundingManager {
                 sourceLanguage, targetLanguage, StringUtils.hasText(imageReference));
         String userPrompt = """
                 Analyze this frozen camera frame now.
-                Return at most 6 prominent physical objects with x/y bubble anchor, percentage polygon, and English/Chinese/Japanese labels.
-                x/y must mark the visible object's visual center in percentage coordinates.
-                Coordinates are relative to the full uploaded image: top-left is 0,0; bottom-right is 100,100.
+                Return at most 6 prominent physical objects with box_2d and English/Chinese/Japanese labels.
+                box_2d must be [ymin,xmin,ymax,xmax] normalized from 0 to 1000.
                 Do not include id or phonetics.
 
                 REMINDER: Follow the System instructions.
@@ -133,9 +123,7 @@ public class LensGroundingManager {
         String userPrompt = """
                 Analyze this frozen camera frame now.
                 Output each object immediately as ONE JSON object per line.
-                Include x/y as the visible object's visual center for the bubble anchor.
-                Coordinates must be percentage values from 0 to 100, never pixels.
-                Coordinates are relative to the full uploaded image: top-left is 0,0; bottom-right is 100,100.
+                Include box_2d as [ymin,xmin,ymax,xmax], normalized from 0 to 1000.
                 Output labels only; do not output id or phonetics.
 
                 REMINDER:
@@ -193,7 +181,11 @@ public class LensGroundingManager {
                 labels,
                 normalizeStringMap(item.getJSONObject("phonetics")));
         String id = normalizeId(defaultText(item.getString("id"), labels.get("en")));
-        List<List<Double>> polygon = normalizePolygon(item.getJSONArray("polygon"), imageWidth, imageHeight);
+        JSONArray polygonValue = item.getJSONArray("polygon");
+        if (polygonValue == null) {
+            polygonValue = box2dPolygon(item.getJSONArray("box_2d"));
+        }
+        List<List<Double>> polygon = normalizePolygon(polygonValue, imageWidth, imageHeight);
         if (!StringUtils.hasText(id) || polygon.size() < 3) {
             log.debug("lens grounding node dropped, id={}, polygonSize={}", id, polygon.size());
             return null;
@@ -280,6 +272,25 @@ public class LensGroundingManager {
             points.add(List.of(clampPercent(x), clampPercent(y)));
         }
         return points;
+    }
+
+    private JSONArray box2dPolygon(JSONArray box) {
+        if (box == null || box.size() < 4) {
+            return null;
+        }
+        Double ymin = box.getDouble(0);
+        Double xmin = box.getDouble(1);
+        Double ymax = box.getDouble(2);
+        Double xmax = box.getDouble(3);
+        if (ymin == null || xmin == null || ymax == null || xmax == null) {
+            return null;
+        }
+        JSONArray polygon = new JSONArray();
+        polygon.add(JSONArray.of(xmin / 10D, ymin / 10D));
+        polygon.add(JSONArray.of(xmax / 10D, ymin / 10D));
+        polygon.add(JSONArray.of(xmax / 10D, ymax / 10D));
+        polygon.add(JSONArray.of(xmin / 10D, ymax / 10D));
+        return polygon;
     }
 
     private AnchorPoint normalizeAnchor(JSONObject item,
