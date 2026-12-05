@@ -15,7 +15,7 @@ pipeline {
     parameters {
         booleanParam(name: 'SKIP_TESTS', defaultValue: true, description: 'Skip tests during CI build.')
         booleanParam(name: 'DEPLOY_TO_NEXUS', defaultValue: false, description: 'Deploy Maven artifact to Nexus.')
-        booleanParam(name: 'DEPLOY_DOCKER', defaultValue: false, description: 'Build Docker image and restart the app container.')
+        booleanParam(name: 'DEPLOY_DOCKER', defaultValue: true, description: 'Build Docker image and restart the app container.')
         string(name: 'DOCKER_IMAGE_NAME', defaultValue: 'lingolens', description: 'Docker image name used on the Jenkins agent.')
         string(name: 'DOCKER_HOST_PORT', defaultValue: '18080', description: 'Host port mapped to container port 8080.')
         string(name: 'INFRASTRUCTURE_HOST', defaultValue: 'host.docker.internal', description: 'Host reached by the app container for PostgreSQL, Redis, and MinIO.')

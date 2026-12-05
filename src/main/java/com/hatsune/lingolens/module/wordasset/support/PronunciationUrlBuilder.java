@@ -15,13 +15,16 @@ import java.util.Locale;
 @Component
 public class PronunciationUrlBuilder {
 
+    private static final String LEGACY_DICTVOICE_ORIGIN = "http://dict.youdao.com";
+    private static final String SECURE_DICTVOICE_ORIGIN = "https://dict.youdao.com";
+
     private final String dictVoiceBaseUrl;
     private final String dictVoiceType;
 
     public PronunciationUrlBuilder(
-            @Value("${lingolens.pronunciation.dictvoice.base-url:http://dict.youdao.com/dictvoice}") String dictVoiceBaseUrl,
+            @Value("${lingolens.pronunciation.dictvoice.base-url:https://dict.youdao.com/dictvoice}") String dictVoiceBaseUrl,
             @Value("${lingolens.pronunciation.dictvoice.type:2}") String dictVoiceType) {
-        this.dictVoiceBaseUrl = dictVoiceBaseUrl;
+        this.dictVoiceBaseUrl = upgradeLegacyDictVoiceUrl(dictVoiceBaseUrl);
         this.dictVoiceType = dictVoiceType;
     }
 
@@ -41,8 +44,8 @@ public class PronunciationUrlBuilder {
         if (!StringUtils.hasText(baseUrl) || !StringUtils.hasText(pronunciationPath)) {
             return "";
         }
-        String normalizedBaseUrl = baseUrl.trim();
-        String normalizedPath = pronunciationPath.trim();
+        String normalizedBaseUrl = upgradeLegacyDictVoiceUrl(baseUrl.trim());
+        String normalizedPath = upgradeLegacyDictVoiceUrl(pronunciationPath.trim());
         if (normalizedPath.startsWith("http://") || normalizedPath.startsWith("https://")) {
             return normalizedPath;
         }
@@ -53,6 +56,13 @@ public class PronunciationUrlBuilder {
             return normalizedBaseUrl + normalizedPath;
         }
         return normalizedBaseUrl + "/" + normalizedPath;
+    }
+
+    private String upgradeLegacyDictVoiceUrl(String value) {
+        if (value.startsWith(LEGACY_DICTVOICE_ORIGIN)) {
+            return SECURE_DICTVOICE_ORIGIN + value.substring(LEGACY_DICTVOICE_ORIGIN.length());
+        }
+        return value;
     }
 
     public String baseUrl() {
