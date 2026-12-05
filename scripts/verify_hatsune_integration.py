@@ -110,7 +110,7 @@ def verify_word_payloads(cur) -> None:
     check(by_lang["zh"]["phonetic"] == "xiǎn shì qì", "Chinese pinyin is saved under phonetic")
     check(base_url == seed.BASE_AUDIO_URL, "pronunciation base URL is stored once on the asset row")
     check(not by_lang["ja"]["pronunciationPath"].startswith("http"), "Japanese payload stores pronunciationPath, not absolute URL")
-    check(base_url + by_lang["ja"]["pronunciationPath"] == "http://dict.youdao.com/dictvoice?le=jap&audio=%E3%83%A2%E3%83%8B%E3%82%BF%E3%83%BC&type=3", "Japanese audio URL is dynamically concatenated")
+    check(base_url + by_lang["ja"]["pronunciationPath"] == "https://dict.youdao.com/dictvoice?le=jap&audio=%E3%83%A2%E3%83%8B%E3%82%BF%E3%83%BC&type=3", "Japanese audio URL is dynamically concatenated")
 
 
 def verify_language_switching(cur) -> None:
@@ -120,7 +120,7 @@ def verify_language_switching(cur) -> None:
             COALESCE(target_payload.payload ->> 'word', asset.canonical_word) AS display_word,
             target_payload.payload ->> 'phonetic' AS phonetic,
             target_payload.payload ->> 'example' AS example_sentence,
-            COALESCE(asset.pronunciation_base_url, 'http://dict.youdao.com/dictvoice')
+            COALESCE(asset.pronunciation_base_url, 'https://dict.youdao.com/dictvoice')
                 || COALESCE(target_payload.payload ->> 'pronunciationPath', '') AS pronunciation_url
         FROM word_assets asset
         LEFT JOIN LATERAL (
@@ -149,7 +149,7 @@ def verify_language_switching(cur) -> None:
             COALESCE(target_payload.payload ->> 'word', asset.canonical_word) AS display_word,
             target_payload.payload ->> 'phonetic' AS phonetic,
             target_payload.payload ->> 'example' AS example_sentence,
-            COALESCE(asset.pronunciation_base_url, 'http://dict.youdao.com/dictvoice')
+            COALESCE(asset.pronunciation_base_url, 'https://dict.youdao.com/dictvoice')
                 || COALESCE(target_payload.payload ->> 'pronunciationPath', '') AS pronunciation_url
         FROM word_assets asset
         LEFT JOIN LATERAL (

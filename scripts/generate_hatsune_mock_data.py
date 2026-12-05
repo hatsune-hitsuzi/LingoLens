@@ -22,7 +22,7 @@ except ImportError as exc:  # pragma: no cover - developer environment hint
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE_AUDIO_URL = "http://dict.youdao.com/dictvoice"
+BASE_AUDIO_URL = "https://dict.youdao.com/dictvoice"
 USER_NICKNAME = "hatsune"
 MOCK_USER_ID = 880000000000001
 MOCK_USER_CODE = "HATSUNE1"
