@@ -18,6 +18,8 @@ pipeline {
         booleanParam(name: 'DEPLOY_DOCKER', defaultValue: false, description: 'Build Docker image and restart the app container.')
         string(name: 'DOCKER_IMAGE_NAME', defaultValue: 'lingolens', description: 'Docker image name used on the Jenkins agent.')
         string(name: 'DOCKER_HOST_PORT', defaultValue: '18080', description: 'Host port mapped to container port 8080.')
+        string(name: 'INFRASTRUCTURE_HOST', defaultValue: 'host.docker.internal', description: 'Host reached by the app container for PostgreSQL, Redis, and MinIO.')
+        string(name: 'MINIO_PUBLIC_URL_PREFIX', defaultValue: 'http://hitsuzi.japaneast.cloudapp.azure.com:9000/lingolens', description: 'Public URL prefix returned for uploaded objects.')
         string(name: 'LLM_GROUNDING_INVOKE_URL', defaultValue: 'https://generativelanguage.googleapis.com/v1beta', description: 'Gemini Developer API base URL.')
         string(name: 'LLM_ENRICHMENT_INVOKE_URL', defaultValue: 'https://api.openai.com/v1/chat/completions', description: 'GPT-6 Luna Chat Completions endpoint.')
     }
@@ -191,6 +193,7 @@ void validateDockerConfig() {
     }
     validateHttpUrl('LLM_GROUNDING_INVOKE_URL', params.LLM_GROUNDING_INVOKE_URL)
     validateHttpUrl('LLM_ENRICHMENT_INVOKE_URL', params.LLM_ENRICHMENT_INVOKE_URL)
+    validateHttpUrl('MINIO_PUBLIC_URL_PREFIX', params.MINIO_PUBLIC_URL_PREFIX)
 }
 
 void validateHttpUrl(String name, String value) {
@@ -220,6 +223,8 @@ void dockerDeploy() {
     String image = dockerImageTag()
     String hostPort = dockerHostPort()
     withEnv([
+            "INFRASTRUCTURE_HOST=${params.INFRASTRUCTURE_HOST.trim()}",
+            "MINIO_PUBLIC_URL_PREFIX=${params.MINIO_PUBLIC_URL_PREFIX.trim()}",
             "LLM_GROUNDING_INVOKE_URL=${params.LLM_GROUNDING_INVOKE_URL.trim()}",
             "LLM_ENRICHMENT_INVOKE_URL=${params.LLM_ENRICHMENT_INVOKE_URL.trim()}"
     ]) {
@@ -233,8 +238,13 @@ void dockerDeploy() {
             docker run -d \\
                 --name ${env.APP_CONTAINER_NAME} \\
                 --restart unless-stopped \\
+                --add-host=host.docker.internal:host-gateway \\
                 -p ${hostPort}:${env.APP_CONTAINER_PORT} \\
                 -e TZ=Asia/Shanghai \\
+                -e LINGOLENS_DB_URL="jdbc:postgresql://\$INFRASTRUCTURE_HOST:5432/lingolens" \\
+                -e LINGOLENS_REDIS_HOST="\$INFRASTRUCTURE_HOST" \\
+                -e LINGOLENS_MINIO_ENDPOINT="http://\$INFRASTRUCTURE_HOST:9000" \\
+                -e LINGOLENS_MINIO_PUBLIC_URL_PREFIX="\$MINIO_PUBLIC_URL_PREFIX" \\
                 -e LINGOLENS_LLM_ENABLED=true \\
                 -e LINGOLENS_LLM_GROUNDING_INVOKE_URL="\$LLM_GROUNDING_INVOKE_URL" \\
                 -e LINGOLENS_LLM_GROUNDING_API_KEY="\$GEMINI_API_KEY" \\

@@ -119,11 +119,11 @@
     <distributionManagement>
         <repository>
             <id>nexus-releases</id>
-            <url>http://159.75.140.18:8081/repository/maven-releases/</url>
+            <url>http://hitsuzi.japaneast.cloudapp.azure.com:8081/repository/maven-releases/</url>
         </repository>
         <snapshotRepository>
             <id>nexus-snapshots</id>
-            <url>http://159.75.140.18:8081/repository/maven-snapshots/</url>
+            <url>http://hitsuzi.japaneast.cloudapp.azure.com:8081/repository/maven-snapshots/</url>
         </snapshotRepository>
     </distributionManagement>
 
