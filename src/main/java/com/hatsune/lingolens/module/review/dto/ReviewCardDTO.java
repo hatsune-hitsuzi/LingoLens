@@ -39,6 +39,8 @@ public class ReviewCardDTO {
 
     private String exampleSentence;
 
+    private String examplePronunciationUrl;
+
     private String exampleTranslation;
 
     private String sourceImageUrl;

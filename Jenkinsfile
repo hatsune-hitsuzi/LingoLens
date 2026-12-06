@@ -20,6 +20,7 @@ pipeline {
         string(name: 'DOCKER_HOST_PORT', defaultValue: '18080', description: 'Host port mapped to container port 8080.')
         string(name: 'INFRASTRUCTURE_HOST', defaultValue: 'host.docker.internal', description: 'Host reached by the app container for PostgreSQL, Redis, and MinIO.')
         string(name: 'MINIO_PUBLIC_URL_PREFIX', defaultValue: 'http://hitsuzi.japaneast.cloudapp.azure.com:9000/lingolens', description: 'Public URL prefix returned for uploaded objects.')
+        string(name: 'TTS_PUBLIC_BASE_URL', defaultValue: 'http://hitsuzi.japaneast.cloudapp.azure.com:18080', description: 'Public backend URL used by signed TTS audio links.')
         string(name: 'LLM_GROUNDING_INVOKE_URL', defaultValue: 'https://generativelanguage.googleapis.com/v1beta', description: 'Gemini Developer API base URL.')
         string(name: 'LLM_ENRICHMENT_INVOKE_URL', defaultValue: 'https://api.openai.com/v1/chat/completions', description: 'GPT-6 Luna Chat Completions endpoint.')
     }
@@ -29,6 +30,7 @@ pipeline {
         NEXUS_CREDENTIALS_ID = 'nexus-admin'
         GEMINI_API_KEY_CREDENTIALS_ID = 'lingolens-gemini-api-key'
         OPENAI_LLM_AUTHORIZATION_CREDENTIALS_ID = 'lingolens-openai-llm-authorization'
+        GOOGLE_TTS_SERVICE_ACCOUNT_CREDENTIALS_ID = 'lingolens-google-tts-service-account-json'
         APP_CONTAINER_NAME = 'lingolens-app'
         APP_CONTAINER_PORT = '8080'
     }
@@ -194,6 +196,7 @@ void validateDockerConfig() {
     validateHttpUrl('LLM_GROUNDING_INVOKE_URL', params.LLM_GROUNDING_INVOKE_URL)
     validateHttpUrl('LLM_ENRICHMENT_INVOKE_URL', params.LLM_ENRICHMENT_INVOKE_URL)
     validateHttpUrl('MINIO_PUBLIC_URL_PREFIX', params.MINIO_PUBLIC_URL_PREFIX)
+    validateHttpUrl('TTS_PUBLIC_BASE_URL', params.TTS_PUBLIC_BASE_URL)
 }
 
 void validateHttpUrl(String name, String value) {
@@ -225,14 +228,19 @@ void dockerDeploy() {
     withEnv([
             "INFRASTRUCTURE_HOST=${params.INFRASTRUCTURE_HOST.trim()}",
             "MINIO_PUBLIC_URL_PREFIX=${params.MINIO_PUBLIC_URL_PREFIX.trim()}",
+            "TTS_PUBLIC_BASE_URL=${params.TTS_PUBLIC_BASE_URL.trim()}",
             "LLM_GROUNDING_INVOKE_URL=${params.LLM_GROUNDING_INVOKE_URL.trim()}",
             "LLM_ENRICHMENT_INVOKE_URL=${params.LLM_ENRICHMENT_INVOKE_URL.trim()}"
     ]) {
         withCredentials([
                 string(credentialsId: env.GEMINI_API_KEY_CREDENTIALS_ID, variable: 'GEMINI_API_KEY'),
-                string(credentialsId: env.OPENAI_LLM_AUTHORIZATION_CREDENTIALS_ID, variable: 'OPENAI_LLM_AUTHORIZATION')
+                string(credentialsId: env.OPENAI_LLM_AUTHORIZATION_CREDENTIALS_ID, variable: 'OPENAI_LLM_AUTHORIZATION'),
+                string(credentialsId: env.GOOGLE_TTS_SERVICE_ACCOUNT_CREDENTIALS_ID, variable: 'GOOGLE_TTS_SERVICE_ACCOUNT_JSON')
         ]) {
             sh """
+            set +x
+            GOOGLE_TTS_CREDENTIALS_BASE64=\$(printf '%s' "\$GOOGLE_TTS_SERVICE_ACCOUNT_JSON" | base64 -w 0)
+            TTS_SIGNING_SECRET=\$(printf '%s' "\$GOOGLE_TTS_SERVICE_ACCOUNT_JSON" | sha256sum | awk '{print \$1}')
             docker stop ${env.APP_CONTAINER_NAME} >/dev/null 2>&1 || true
             docker rm ${env.APP_CONTAINER_NAME} >/dev/null 2>&1 || true
             docker run -d \\
@@ -245,6 +253,10 @@ void dockerDeploy() {
                 -e LINGOLENS_REDIS_HOST="\$INFRASTRUCTURE_HOST" \\
                 -e LINGOLENS_MINIO_ENDPOINT="http://\$INFRASTRUCTURE_HOST:9000" \\
                 -e LINGOLENS_MINIO_PUBLIC_URL_PREFIX="\$MINIO_PUBLIC_URL_PREFIX" \\
+                -e LINGOLENS_TTS_ENABLED=true \\
+                -e LINGOLENS_TTS_PUBLIC_BASE_URL="\$TTS_PUBLIC_BASE_URL" \\
+                -e LINGOLENS_TTS_CREDENTIALS_BASE64="\$GOOGLE_TTS_CREDENTIALS_BASE64" \\
+                -e LINGOLENS_TTS_SIGNING_SECRET="\$TTS_SIGNING_SECRET" \\
                 -e LINGOLENS_LLM_ENABLED=true \\
                 -e LINGOLENS_LLM_GROUNDING_INVOKE_URL="\$LLM_GROUNDING_INVOKE_URL" \\
                 -e LINGOLENS_LLM_GROUNDING_API_KEY="\$GEMINI_API_KEY" \\

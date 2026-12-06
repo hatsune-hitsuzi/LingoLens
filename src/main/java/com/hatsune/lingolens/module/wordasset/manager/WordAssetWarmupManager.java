@@ -5,6 +5,8 @@ import com.hatsune.lingolens.common.lock.RedisDistributedLock;
 import com.hatsune.lingolens.common.redis.RedisKeyConstant;
 import com.hatsune.lingolens.module.wordasset.domain.WordAssetDO;
 import com.hatsune.lingolens.module.wordasset.mapper.WordAssetMapper;
+import com.hatsune.lingolens.module.user.dto.LanguagePairDTO;
+import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -32,18 +34,10 @@ public class WordAssetWarmupManager {
 
     private static final int MAX_WORDS_PER_SCAN = 16;
     private static final Duration WARMUP_LOCK_TTL = Duration.ofSeconds(45);
-    private static final List<LanguagePair> CORE_LANGUAGE_PAIRS = List.of(
-            new LanguagePair("zh-CN", "en"),
-            new LanguagePair("zh-CN", "ja"),
-            new LanguagePair("ja", "zh-CN"),
-            new LanguagePair("ja", "en"),
-            new LanguagePair("en", "ja"),
-            new LanguagePair("en", "zh-CN")
-    );
-
     private final WordAssetManager wordAssetManager;
     private final RedisDistributedLock redisDistributedLock;
     private final WordAssetMapper wordAssetMapper;
+    private final LanguagePairCatalog languagePairCatalog;
 
     @Async("wordAssetWarmupExecutor")
     public void warmupCoreLanguagePairs(Collection<String> words) {
@@ -58,7 +52,7 @@ public class WordAssetWarmupManager {
                 log.info("word asset warmup skipped, reason=already_llm_backed, wordKey={}", wordKey);
                 continue;
             }
-            for (LanguagePair pair : CORE_LANGUAGE_PAIRS) {
+            for (LanguagePairDTO pair : languagePairCatalog.supportedPairs()) {
                 if (wordAssetManager.hasLlmBackedAsset(wordKey)) {
                     log.info("word asset warmup stop remaining pairs, reason=already_llm_backed, wordKey={}", wordKey);
                     break;
@@ -68,20 +62,20 @@ public class WordAssetWarmupManager {
                             RedisKeyConstant.WORD_ASSET_RESOLVE_LOCK,
                             WARMUP_LOCK_TTL,
                             () -> {
-                                wordAssetManager.enrichWord(wordKey, pair.sourceLanguage(), pair.targetLanguage());
+                                wordAssetManager.enrichWord(wordKey, pair.getSourceLanguage(), pair.getTargetLanguage());
                                 return true;
                             },
-                            pair.sourceLanguage(),
-                            pair.targetLanguage(),
+                            pair.getSourceLanguage(),
+                            pair.getTargetLanguage(),
                             wordKey);
                     log.info("word asset warmup ok, wordKey={}, sourceLanguage={}, targetLanguage={}",
-                            wordKey, pair.sourceLanguage(), pair.targetLanguage());
+                            wordKey, pair.getSourceLanguage(), pair.getTargetLanguage());
                 } catch (BizException e) {
                     log.debug("word asset warmup already running, wordKey={}, sourceLanguage={}, targetLanguage={}",
-                            wordKey, pair.sourceLanguage(), pair.targetLanguage());
+                            wordKey, pair.getSourceLanguage(), pair.getTargetLanguage());
                 } catch (Exception e) {
                     log.warn("word asset warmup skipped, wordKey={}, sourceLanguage={}, targetLanguage={}",
-                            wordKey, pair.sourceLanguage(), pair.targetLanguage(), e);
+                            wordKey, pair.getSourceLanguage(), pair.getTargetLanguage(), e);
                 }
             }
             try {
@@ -124,8 +118,5 @@ public class WordAssetWarmupManager {
             wordKeys.add(word.trim().toLowerCase(Locale.ROOT));
         }
         return wordKeys;
-    }
-
-    private record LanguagePair(String sourceLanguage, String targetLanguage) {
     }
 }

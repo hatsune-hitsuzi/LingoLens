@@ -43,30 +43,6 @@ public class WordAssetDO {
     @TableField("enrichment_status")
     private String enrichmentStatus;
 
-    @TableField(value = "display_word", exist = false)
-    private String displayWord;
-
-    @TableField(value = "phonetic", exist = false)
-    private String phonetic;
-
-    @TableField(value = "pronunciation_url", exist = false)
-    private String pronunciationUrl;
-
-    @TableField(value = "part_of_speech", exist = false)
-    private String partOfSpeech;
-
-    @TableField(value = "translation", exist = false)
-    private String translation;
-
-    @TableField(value = "definition", exist = false)
-    private String definition;
-
-    @TableField(value = "example_sentence", exist = false)
-    private String exampleSentence;
-
-    @TableField(value = "example_translation", exist = false)
-    private String exampleTranslation;
-
     @TableField("create_time")
     private OffsetDateTime createTime;
 

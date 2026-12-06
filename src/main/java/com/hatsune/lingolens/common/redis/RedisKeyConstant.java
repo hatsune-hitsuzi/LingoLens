@@ -47,11 +47,11 @@ public enum RedisKeyConstant {
     MEMORY_PALACE_WORD_ADD_LOCK("lock:memory-palace:word:add:%s:%s:%s", "{lockToken}", "memory palace word add lock"),
 
     /**
-     * Key: word:asset:v4:{sourceLanguage}:{targetLanguage}:{wordKey}
+     * Key: word:asset:v5:{sourceLanguage}:{targetLanguage}:{wordKey}
      * Value: LensWordInfoBO JSON.
      * Meaning: global word detail cache for Lens and word asset resolution.
      */
-    WORD_ASSET("word:asset:v4:%s:%s:%s", "LensWordInfoBO JSON", "global word asset cache"),
+    WORD_ASSET("word:asset:v5:%s:%s:%s", "LensWordInfoBO JSON", "global word asset cache"),
 
     /**
      * Key: lock:word:asset:resolve:{sourceLanguage}:{targetLanguage}:{wordKey}

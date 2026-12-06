@@ -24,6 +24,7 @@ import com.hatsune.lingolens.module.lens.manager.LensGroundingManager;
 import com.hatsune.lingolens.module.lens.manager.LensManager;
 import com.hatsune.lingolens.module.lens.service.LensService;
 import com.hatsune.lingolens.module.wordasset.manager.WordAssetWarmupManager;
+import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.util.Assert;
@@ -80,6 +81,7 @@ public class LensServiceImpl implements LensService {
     private final CommonTools commonTools;
     private final RedisDistributedLock redisDistributedLock;
     private final WordAssetWarmupManager wordAssetWarmupManager;
+    private final LanguagePairCatalog languageCatalog;
 
     @Override
     public LensRecognizeResponse recognize(@RequestBody String requestJson) {
@@ -424,10 +426,7 @@ public class LensServiceImpl implements LensService {
     }
 
     private String normalizeLanguage(String language, String defaultValue) {
-        if (!StringUtils.hasText(language)) {
-            return defaultValue;
-        }
-        return language.trim();
+        return languageCatalog.normalize(StringUtils.hasText(language) ? language : defaultValue);
     }
 
     private void validateWordDetailRequest(LensWordDetailRequest request) {
@@ -492,8 +491,6 @@ public class LensServiceImpl implements LensService {
                 .word(wordInfo.getWord())
                 .displayWord(wordInfo.getDisplayWord())
                 .phonetic(wordInfo.getPhonetic())
-                .pronunciationBaseUrl(wordInfo.getPronunciationBaseUrl())
-                .pronunciationPath(wordInfo.getPronunciationPath())
                 .pronunciationUrl(wordInfo.getPronunciationUrl())
                 .pos(wordInfo.getPos())
                 .partOfSpeech(wordInfo.getPartOfSpeech())
@@ -502,6 +499,7 @@ public class LensServiceImpl implements LensService {
                 .definition(wordInfo.getDefinition())
                 .example(wordInfo.getExample())
                 .exampleSentence(wordInfo.getExampleSentence())
+                .examplePronunciationUrl(wordInfo.getExamplePronunciationUrl())
                 .exampleTranslation(wordInfo.getExampleTranslation())
                 .assetImageUrl(wordInfo.getAssetImageUrl())
                 .build();

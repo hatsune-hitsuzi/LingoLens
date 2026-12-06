@@ -25,10 +25,6 @@ public class LensWordInfoBO {
 
     private String phonetic;
 
-    private String pronunciationBaseUrl;
-
-    private String pronunciationPath;
-
     private String pronunciationUrl;
 
     private String pos;
@@ -44,6 +40,8 @@ public class LensWordInfoBO {
     private String example;
 
     private String exampleSentence;
+
+    private String examplePronunciationUrl;
 
     private String exampleTranslation;
 

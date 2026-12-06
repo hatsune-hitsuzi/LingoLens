@@ -74,6 +74,8 @@ public class MemoryPalaceWordItemDTO {
      */
     private String exampleSentence;
 
+    private String examplePronunciationUrl;
+
     /**
      * 例句翻译。
      */

@@ -4,6 +4,7 @@ import com.hatsune.lingolens.common.exception.BizException;
 import com.hatsune.lingolens.module.user.domain.UserDO;
 import com.hatsune.lingolens.module.user.domain.UserPreferenceDO;
 import com.hatsune.lingolens.module.user.dto.UserPreferenceUpdateRequest;
+import com.hatsune.lingolens.module.user.dto.LanguagePairDTO;
 import com.hatsune.lingolens.module.user.mapper.UserMapper;
 import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import lombok.RequiredArgsConstructor;
@@ -20,8 +21,6 @@ import java.time.OffsetDateTime;
 @RequiredArgsConstructor
 public class UserPreferenceManager {
 
-    private static final String DEFAULT_SOURCE_LANGUAGE = "zh-CN";
-    private static final String DEFAULT_TARGET_LANGUAGE = "en";
     private static final String DEFAULT_UI_LANGUAGE = "zh-CN";
     private static final String DEFAULT_THEME_MODE = "system";
 
@@ -38,9 +37,11 @@ public class UserPreferenceManager {
         return UserPreferenceDO.builder()
                 .id(user.getId())
                 .userPkId(userPkId)
-                .sourceLanguage(defaultIfBlank(user.getSourceLanguage(), DEFAULT_SOURCE_LANGUAGE))
-                .targetLanguage(defaultIfBlank(user.getTargetLanguage(), DEFAULT_TARGET_LANGUAGE))
-                .uiLanguage(defaultIfBlank(user.getUiLanguage(), defaultIfBlank(user.getSourceLanguage(), DEFAULT_UI_LANGUAGE)))
+                .sourceLanguage(normalizeStoredLanguage(user.getSourceLanguage(), languagePairCatalog.getDefaultSource()))
+                .targetLanguage(normalizeStoredLanguage(user.getTargetLanguage(), languagePairCatalog.getDefaultTarget()))
+                .uiLanguage(normalizeStoredLanguage(
+                        defaultIfBlank(user.getUiLanguage(), user.getSourceLanguage()),
+                        DEFAULT_UI_LANGUAGE))
                 .themeMode(defaultIfBlank(user.getThemeMode(), DEFAULT_THEME_MODE))
                 .build();
     }
@@ -57,7 +58,7 @@ public class UserPreferenceManager {
                 .id(userPkId)
                 .sourceLanguage(StringUtils.hasText(request.getSourceLanguage()) ? request.getSourceLanguage() : null)
                 .targetLanguage(StringUtils.hasText(request.getTargetLanguage()) ? request.getTargetLanguage() : null)
-                .uiLanguage(StringUtils.hasText(request.getUiLanguage()) ? request.getUiLanguage() : null)
+                .uiLanguage(resolveUiLanguage(request))
                 .themeMode(StringUtils.hasText(request.getThemeMode()) ? request.getThemeMode() : null)
                 .updateTime(OffsetDateTime.now())
                 .build();
@@ -67,7 +68,9 @@ public class UserPreferenceManager {
                 .userPkId(userPkId)
                 .sourceLanguage(defaultIfBlank(update.getSourceLanguage(), current.getSourceLanguage()))
                 .targetLanguage(defaultIfBlank(update.getTargetLanguage(), current.getTargetLanguage()))
-                .uiLanguage(defaultIfBlank(update.getUiLanguage(), defaultIfBlank(current.getUiLanguage(), current.getSourceLanguage())))
+                .uiLanguage(normalizeStoredLanguage(
+                        defaultIfBlank(update.getUiLanguage(), defaultIfBlank(current.getUiLanguage(), current.getSourceLanguage())),
+                        DEFAULT_UI_LANGUAGE))
                 .themeMode(defaultIfBlank(update.getThemeMode(), current.getThemeMode()))
                 .build();
     }
@@ -76,8 +79,8 @@ public class UserPreferenceManager {
         return UserPreferenceDO.builder()
                 .id(userPkId)
                 .userPkId(userPkId)
-                .sourceLanguage(DEFAULT_SOURCE_LANGUAGE)
-                .targetLanguage(DEFAULT_TARGET_LANGUAGE)
+                .sourceLanguage(languagePairCatalog.getDefaultSource())
+                .targetLanguage(languagePairCatalog.getDefaultTarget())
                 .uiLanguage(DEFAULT_UI_LANGUAGE)
                 .themeMode(DEFAULT_THEME_MODE)
                 .build();
@@ -106,11 +109,34 @@ public class UserPreferenceManager {
         if (!hasSource && !hasTarget) {
             return;
         }
-        String sourceLanguage = hasSource ? request.getSourceLanguage().trim() : DEFAULT_SOURCE_LANGUAGE;
-        String targetLanguage = hasTarget ? request.getTargetLanguage().trim() : DEFAULT_TARGET_LANGUAGE;
-        languagePairCatalog.find(sourceLanguage, targetLanguage)
+        String sourceLanguage = hasSource
+                ? languagePairCatalog.normalize(request.getSourceLanguage())
+                : languagePairCatalog.getDefaultSource();
+        String targetLanguage = hasTarget
+                ? languagePairCatalog.normalize(request.getTargetLanguage())
+                : languagePairCatalog.getDefaultTarget();
+        LanguagePairDTO pair = languagePairCatalog.find(sourceLanguage, targetLanguage)
                 .orElseThrow(() -> new BizException("unsupported language direction"));
-        request.setSourceLanguage(sourceLanguage);
-        request.setTargetLanguage(targetLanguage);
+        request.setSourceLanguage(pair.getSourceLanguage());
+        request.setTargetLanguage(pair.getTargetLanguage());
+    }
+
+    private String resolveUiLanguage(UserPreferenceUpdateRequest request) {
+        String uiLanguage = StringUtils.hasText(request.getUiLanguage())
+                ? request.getUiLanguage()
+                : request.getSourceLanguage();
+        if (!StringUtils.hasText(uiLanguage)) {
+            return null;
+        }
+        String normalized = languagePairCatalog.normalize(uiLanguage);
+        if (languagePairCatalog.spec(normalized).isEmpty()) {
+            throw new BizException("unsupported ui language");
+        }
+        return normalized;
+    }
+
+    private String normalizeStoredLanguage(String value, String fallback) {
+        String normalized = languagePairCatalog.normalize(defaultIfBlank(value, fallback));
+        return languagePairCatalog.spec(normalized).isPresent() ? normalized : fallback;
     }
 }

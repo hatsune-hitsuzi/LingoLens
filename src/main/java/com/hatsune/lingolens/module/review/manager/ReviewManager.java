@@ -9,6 +9,7 @@ import com.hatsune.lingolens.module.review.dto.ReviewCardsRequest;
 import com.hatsune.lingolens.module.review.mapper.ReviewRecordMapper;
 import com.hatsune.lingolens.module.user.domain.UserPreferenceDO;
 import com.hatsune.lingolens.module.user.manager.UserPreferenceManager;
+import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -30,6 +31,7 @@ public class ReviewManager {
     private final ReviewRecordMapper reviewRecordMapper;
     private final MemoryPalaceWordMapper memoryPalaceWordMapper;
     private final UserPreferenceManager userPreferenceManager;
+    private final LanguagePairCatalog languageCatalog;
 
     public int countDueToday(Long userPkId) {
         Integer count = reviewRecordMapper.countDueToday(userPkId);
@@ -51,8 +53,8 @@ public class ReviewManager {
         UserPreferenceDO preference = userPreferenceManager.getPreference(userPkId);
         List<ReviewCardBO> cards = reviewRecordMapper.listDueToday(
                 userPkId,
-                preference.getSourceLanguage(),
-                preference.getTargetLanguage(),
+                languageCatalog.contentCode(preference.getSourceLanguage()),
+                languageCatalog.contentCode(preference.getTargetLanguage()),
                 pageSize);
         return ReviewCardsBO.builder()
                 .total(countDueToday(userPkId))

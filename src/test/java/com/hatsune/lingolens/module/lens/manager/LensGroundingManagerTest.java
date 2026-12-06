@@ -4,6 +4,7 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import com.hatsune.lingolens.infrastructure.llm.LingoLensLlmClient;
 import com.hatsune.lingolens.module.lens.dto.LensGroundingNodeDTO;
+import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -23,7 +24,7 @@ class LensGroundingManagerTest {
     void recognizeKeepsOnlyFirstNodeForTheSameEnglishObjectLabel() {
         LingoLensLlmClient llmClient = mock(LingoLensLlmClient.class);
         GroundingPhoneticService phoneticService = mock(GroundingPhoneticService.class);
-        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService);
+        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService, new LanguagePairCatalog());
         JSONArray response = JSON.parseArray("""
                 [
                   {"id":"chair-1","x":20,"y":30,"polygon":[[10,20],[30,20],[30,40],[10,40]],"labels":{"en":"Chair","zh":"椅子","ja":"椅子"}},
@@ -44,7 +45,7 @@ class LensGroundingManagerTest {
     void recognizeStreamEmitsOnlyFirstNodeForTheSameEnglishObjectLabel() {
         LingoLensLlmClient llmClient = mock(LingoLensLlmClient.class);
         GroundingPhoneticService phoneticService = mock(GroundingPhoneticService.class);
-        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService);
+        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService, new LanguagePairCatalog());
         when(phoneticService.enrich(anyMap(), anyMap())).thenReturn(Map.of());
         doAnswer(invocation -> {
             Consumer<String> onLine = invocation.getArgument(3);
@@ -64,7 +65,7 @@ class LensGroundingManagerTest {
     void recognizeConvertsGeminiBoxToPercentagePolygonAndCenter() {
         LingoLensLlmClient llmClient = mock(LingoLensLlmClient.class);
         GroundingPhoneticService phoneticService = mock(GroundingPhoneticService.class);
-        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService);
+        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService, new LanguagePairCatalog());
         JSONArray response = JSON.parseArray("""
                 [
                   {"box_2d":[0,368,283,827],"labels":{"en":"chair","zh":"椅子","ja":"椅子"}}

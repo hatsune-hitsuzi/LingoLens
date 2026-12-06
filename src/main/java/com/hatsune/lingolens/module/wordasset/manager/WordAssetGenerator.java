@@ -2,9 +2,9 @@ package com.hatsune.lingolens.module.wordasset.manager;
 
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
-import com.hatsune.lingolens.config.LingoLensLlmProperties;
 import com.hatsune.lingolens.infrastructure.llm.LingoLensLlmClient;
 import com.hatsune.lingolens.module.lens.bo.LensWordInfoBO;
+import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import com.hatsune.lingolens.module.wordasset.bo.GeneratedWordAssetBO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -28,13 +28,13 @@ import static java.util.Map.entry;
 @Component
 public class WordAssetGenerator {
 
-    private final LingoLensLlmProperties llmProperties;
     private final LingoLensLlmClient llmClient;
+    private final LanguagePairCatalog languageCatalog;
 
-    public WordAssetGenerator(LingoLensLlmProperties llmProperties,
-                              LingoLensLlmClient llmClient) {
-        this.llmProperties = llmProperties;
+    public WordAssetGenerator(LingoLensLlmClient llmClient,
+                              LanguagePairCatalog languageCatalog) {
         this.llmClient = llmClient;
+        this.languageCatalog = languageCatalog;
     }
 
     private static final Map<String, LocalizedSeed> LOCAL_WORDS = Map.ofEntries(
@@ -253,7 +253,7 @@ public class WordAssetGenerator {
     private LensWordInfoBO generateByLlm(String wordKey, String sourceLanguage, String targetLanguage) {
         try {
             JSONObject generated = llmClient.completeJson(
-                    wordSystemPrompt(),
+                    wordSystemPrompt(sourceLanguage, targetLanguage),
                     """
                             Word key: %s
                             Source language: %s
@@ -288,13 +288,11 @@ public class WordAssetGenerator {
 
     private GeneratedWordAssetBO toGeneratedAsset(JSONObject generated) {
         List<GeneratedWordAssetBO.LanguagePayload> payloads = new ArrayList<>();
-        for (LingoLensLlmProperties.LanguageSpec language : llmProperties.getLanguages()) {
+        for (LanguagePairCatalog.LanguageSpec language : languageCatalog.getLanguages()) {
             if (language == null || !StringUtils.hasText(language.getCode())) {
                 continue;
             }
-            String responseKey = StringUtils.hasText(language.getResponseKey())
-                    ? language.getResponseKey().trim()
-                    : "item_" + contentLanguage(language.getCode());
+            String responseKey = "item_" + languageCatalog.contentCode(language.getCode());
             JSONObject item = generated.getJSONObject(responseKey);
             if (item == null) {
                 item = generated.getJSONObject(contentLanguage(language.getCode()));
@@ -329,22 +327,20 @@ public class WordAssetGenerator {
     }
 
     private String imageSystemPrompt() {
-        if (StringUtils.hasText(llmProperties.getImageSystemPrompt())) {
-            return llmProperties.getImageSystemPrompt();
-        }
         return """
-                你是一个语言学习类应用的后端图像识别助手。
-                分析用户上传的图片，精准识别图片中央或最核心的物体。
-                请直接返回 JSON 对象，不要包含任何 Markdown 标记。
-                每个语言对象必须包含 word, phonetic, pos, explanation, example 字段。
-                英文 phonetic 使用 IPA；中文 phonetic 使用拼音；日文 phonetic 使用罗马音。
-                JSON 结构示例：
-                {
-                  "item_zh": {"word":"苹果","phonetic":"píng guǒ","pos":"名词","explanation":"一种常见水果。","example":"桌子上有一个红色的苹果。"},
-                  "item_en": {"word":"apple","phonetic":"/ˈæp.əl/","pos":"noun","explanation":"a common fruit","example":"There is a red apple on the table."},
-                  "item_ja": {"word":"リンゴ","phonetic":"ringo","pos":"名詞","explanation":"一般的な果物。","example":"机の上に赤いリンゴがあります。"}
-                }
-                """;
+                You are a multilingual lexicographer for a language-learning image application.
+                Identify the central physical object and return one raw JSON object only.
+                For every configured language key, return word, phonetic, pos, explanation, and example.
+                Use natural vocabulary and phonetics appropriate for each language.
+                Configured language keys: %s.
+
+                Language-specific rules:
+                %s
+                No markdown, prose, comments, or chain-of-thought.
+                """.formatted(languageCatalog.getLanguages().stream()
+                .map(language -> "item_" + languageCatalog.contentCode(language.getCode())
+                        + "=" + language.getName())
+                .toList(), languageCatalog.lexicographyRules());
     }
 
     private String imageUserPrompt() {
@@ -352,17 +348,14 @@ public class WordAssetGenerator {
                 Identify the central object in the image and return one JSON object.
                 Required language keys are configured as: %s.
                 Keep the result concise and suitable for a mobile vocabulary flash card.
-                """.formatted(llmProperties.getLanguages().stream()
-                .map(language -> language.getResponseKey() + "=" + language.getCode())
+                """.formatted(languageCatalog.getLanguages().stream()
+                .map(language -> "item_" + languageCatalog.contentCode(language.getCode()) + "=" + language.getCode())
                 .toList());
     }
 
-    private String wordSystemPrompt() {
-        if (StringUtils.hasText(llmProperties.getWordSystemPrompt())) {
-            return llmProperties.getWordSystemPrompt();
-        }
+    private String wordSystemPrompt(String sourceLanguage, String targetLanguage) {
         return """
-                You are a senior trilingual lexicographer for a language learning app.
+                You are a senior multilingual lexicographer for a language learning app.
                 Return one raw JSON object only. No markdown, no prose, no chain-of-thought.
 
                 Required fields:
@@ -372,13 +365,16 @@ public class WordAssetGenerator {
                 - word must remain a stable lowercase English object key when possible.
                 - displayWord, phonetic, partOfSpeech, definition, and exampleSentence use the target language.
                 - translation and exampleTranslation use the source/native language.
-                - If target language is English, phonetic must be standard IPA.
-                - If target language is Chinese, phonetic must be pinyin with tone marks.
-                - If target language is Japanese, phonetic must include kana plus romaji, for example "ボトル / botoru".
+                - phonetic must use the conventional learner-friendly notation for the target language.
                 - definition is a professional concise meaning, not a casual one-word translation.
                 - exampleSentence must be natural, short, and object-scene oriented.
                 - Keep the result suitable for a mobile vocabulary card.
-                """;
+
+                Source-language rule (%s): %s
+                Target-language rule (%s): %s
+                """.formatted(
+                languageCatalog.normalize(sourceLanguage), languageCatalog.lexicographyRule(sourceLanguage),
+                languageCatalog.normalize(targetLanguage), languageCatalog.lexicographyRule(targetLanguage));
     }
 
     private String firstText(JSONObject item, String... keys) {
@@ -404,8 +400,7 @@ public class WordAssetGenerator {
     }
 
     private String contentLanguage(String language) {
-        String key = languageKeyOf(language);
-        return "zh-CN".equals(key) ? "zh" : key;
+        return languageCatalog.contentCode(language);
     }
 
     private String toDisplayWord(String word) {

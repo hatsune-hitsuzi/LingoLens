@@ -5,8 +5,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * YAML-backed LLM settings. Authorization may be configured as a full header
@@ -45,12 +43,6 @@ public class LingoLensLlmProperties {
     private int streamTimeoutSeconds = 90;
 
     private ResponseFormat responseFormat = new ResponseFormat();
-
-    private List<LanguageSpec> languages = defaultLanguages();
-
-    private String imageSystemPrompt = "";
-
-    private String wordSystemPrompt = "";
 
     private String groundingInvokeUrl = "";
 
@@ -222,31 +214,9 @@ public class LingoLensLlmProperties {
                 : responseFormat.getType().trim();
     }
 
-    private static List<LanguageSpec> defaultLanguages() {
-        List<LanguageSpec> specs = new ArrayList<>();
-        specs.add(language("zh", "item_zh", "Chinese"));
-        specs.add(language("en", "item_en", "English"));
-        specs.add(language("ja", "item_ja", "Japanese"));
-        return specs;
-    }
-
-    private static LanguageSpec language(String code, String responseKey, String name) {
-        LanguageSpec spec = new LanguageSpec();
-        spec.setCode(code);
-        spec.setResponseKey(responseKey);
-        spec.setName(name);
-        return spec;
-    }
-
     @Data
     public static class ResponseFormat {
         private String type = "json_object";
     }
 
-    @Data
-    public static class LanguageSpec {
-        private String code;
-        private String responseKey;
-        private String name;
-    }
 }

@@ -73,11 +73,8 @@ public class MemoryPalaceWordDO {
     @TableField(value = "phonetic", exist = false)
     private String phonetic;
 
-    /**
-     * 发音音频 URL。
-     */
-    @TableField(value = "pronunciation_url", exist = false)
-    private String pronunciationUrl;
+    @TableField(value = "pronunciation_language", exist = false)
+    private String pronunciationLanguage;
 
     /**
      * 词性。

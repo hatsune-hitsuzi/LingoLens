@@ -65,12 +65,6 @@ public class MemoryPalaceWordAddRequest {
     private String phonetic;
 
     /**
-     * 发音音频 URL。
-     */
-    @Size(max = 512)
-    private String pronunciationUrl;
-
-    /**
      * 词性。
      */
     @Size(max = 32)

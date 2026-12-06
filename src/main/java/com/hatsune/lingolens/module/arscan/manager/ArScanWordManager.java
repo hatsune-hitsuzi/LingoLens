@@ -6,6 +6,7 @@ import com.hatsune.lingolens.module.arscan.mapper.ArScanWordMapper;
 import com.hatsune.lingolens.module.memorypalace.dto.MemoryPalaceWordAddRequest;
 import com.hatsune.lingolens.module.user.domain.UserPreferenceDO;
 import com.hatsune.lingolens.module.user.manager.UserPreferenceManager;
+import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -26,6 +27,7 @@ public class ArScanWordManager {
     private final ArScanWordMapper arScanWordMapper;
     private final DistributedIdGenerator distributedIdGenerator;
     private final UserPreferenceManager userPreferenceManager;
+    private final LanguagePairCatalog languageCatalog;
 
     public boolean recordWord(Long userPkId,
                               Long palaceId,
@@ -87,8 +89,8 @@ public class ArScanWordManager {
         return arScanWordMapper.pageByUser(
                 userPkId,
                 normalizeKeyword(keyword),
-                preference.getSourceLanguage(),
-                preference.getTargetLanguage(),
+                languageCatalog.contentCode(preference.getSourceLanguage()),
+                languageCatalog.contentCode(preference.getTargetLanguage()),
                 normalizedPageSize,
                 offset);
     }

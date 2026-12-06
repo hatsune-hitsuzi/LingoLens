@@ -542,11 +542,14 @@ public class MemoryPalaceServiceImpl implements MemoryPalaceService {
                 .word(word.getWord())
                 .displayWord(word.getDisplayWord())
                 .phonetic(word.getPhonetic())
-                .pronunciationUrl(pronunciationUrlBuilder.buildFromPath(word.getPronunciationUrl()))
+                .pronunciationUrl(pronunciationUrlBuilder.build(
+                        word.getDisplayWord(), word.getPronunciationLanguage()))
                 .partOfSpeech(word.getPartOfSpeech())
                 .translation(word.getTranslation())
                 .definition(word.getDefinition())
                 .exampleSentence(word.getExampleSentence())
+                .examplePronunciationUrl(pronunciationUrlBuilder.buildExample(
+                        word.getExampleSentence(), word.getPronunciationLanguage()))
                 .exampleTranslation(word.getExampleTranslation())
                 .sourceImageUrl(word.getSourceImageUrl())
                 .createTime(formatPalaceDate(word.getCreateTime()))

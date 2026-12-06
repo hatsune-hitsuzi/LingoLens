@@ -115,6 +115,7 @@ public class UserPreferenceServiceImpl implements UserPreferenceService {
                         ? preference.getUiLanguage()
                         : preference.getSourceLanguage())
                 .themeMode(preference.getThemeMode())
+                .languages(languagePairCatalog.supportedLanguages())
                 .languagePairs(languagePairCatalog.supportedPairs())
                 .build();
     }

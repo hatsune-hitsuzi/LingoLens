@@ -4,6 +4,7 @@ import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.hatsune.lingolens.infrastructure.llm.LingoLensLlmClient;
 import com.hatsune.lingolens.module.lens.dto.LensGroundingNodeDTO;
+import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -25,56 +26,9 @@ public class LensGroundingManager {
 
     private static final int MAX_NODES = 6;
 
-    private static final String STREAM_SYSTEM_PROMPT = """
-            You are a fast structured multimodal grounding gateway.
-
-            CRITICAL GOAL:
-            Identify AT MOST 6 prominent, clear, distinct physical objects in the image.
-            Stream results immediately. Output one complete JSON object per line as soon as each object is ready.
-
-            Output schema for EACH LINE:
-            {"box_2d":[200,100,480,380],"labels":{"en":"figurine","zh":"simplified-chinese-noun","ja":"japanese-noun"}}
-
-            Coordinate rules:
-            - box_2d is [ymin,xmin,ymax,xmax] using normalized integers from 0 to 1000.
-            - The box must tightly cover the visible object body.
-            - The coordinate origin is the top-left corner of the full uploaded image.
-
-            Label rules:
-            - Do NOT output id. labels.en is the only stable English identifier.
-            - labels.en must be lowercase English object words.
-            - labels.zh must be real Simplified Chinese.
-            - labels.ja must be real Japanese.
-            - Do NOT output phonetics. The server generates Chinese pinyin and Japanese romaji locally.
-
-            Format rules:
-            - One JSON object per line.
-            - No wrapper object. No JSON array.
-            - No prose, explanations, markdown, comments, or chain-of-thought.
-            - Do not output commas between lines.
-            """;
-
-    private static final String BATCH_SYSTEM_PROMPT = """
-            You are a strict structured multimodal grounding gateway.
-            Identify AT MOST 6 prominent, clear, distinct physical objects in the image.
-
-            Output one compact JSON object per line:
-            {"box_2d":[200,100,480,380],"labels":{"en":"figurine","zh":"simplified-chinese-noun","ja":"japanese-noun"}}
-
-            Rules:
-            - box_2d is [ymin,xmin,ymax,xmax] using normalized integers from 0 to 1000.
-            - The box must tightly cover the visible object body.
-            - Do NOT output id.
-            - Do NOT output phonetics.
-            - labels.en is the lowercase English identifier.
-            - labels.zh must be real Simplified Chinese.
-            - labels.ja must be real Japanese.
-            - The first character must be "{".
-            - No prose, explanations, markdown, comments, or chain-of-thought.
-            """;
-
     private final LingoLensLlmClient llmClient;
     private final GroundingPhoneticService phoneticService;
+    private final LanguagePairCatalog languageCatalog;
 
     public List<LensGroundingNodeDTO> recognize(String imageReference,
                                                 String sourceLanguage,
@@ -85,16 +39,16 @@ public class LensGroundingManager {
                 sourceLanguage, targetLanguage, StringUtils.hasText(imageReference));
         String userPrompt = """
                 Analyze this frozen camera frame now.
-                Return at most 6 prominent physical objects with box_2d and English/Chinese/Japanese labels.
+                Return at most 6 prominent physical objects with box_2d, every configured label, and every configured pronunciation.
                 box_2d must be [ymin,xmin,ymax,xmax] normalized from 0 to 1000.
-                Do not include id or phonetics.
+                Do not include an id.
 
                 REMINDER: Follow the System instructions.
                 NO prose. NO explanations. NO Markdown blocks.
                 The first output character must be '{'.
                 """;
         JSONArray generated = llmClient.completeJsonArray(
-                BATCH_SYSTEM_PROMPT,
+                groundingSystemPrompt(false),
                 userPrompt,
                 imageReference);
         Map<String, LensGroundingNodeDTO> deduplicated = new LinkedHashMap<>();
@@ -124,14 +78,14 @@ public class LensGroundingManager {
                 Analyze this frozen camera frame now.
                 Output each object immediately as ONE JSON object per line.
                 Include box_2d as [ymin,xmin,ymax,xmax], normalized from 0 to 1000.
-                Output labels only; do not output id or phonetics.
+                Output all configured labels and phonetics; do not output an id.
 
                 REMINDER:
                 No prose. No markdown. No JSON array.
                 First output line must start with "{".
                 """;
         Set<String> emitted = new HashSet<>();
-        llmClient.completeGroundingJsonLineStream(STREAM_SYSTEM_PROMPT, userPrompt, imageReference, line -> {
+        llmClient.completeGroundingJsonLineStream(groundingSystemPrompt(true), userPrompt, imageReference, line -> {
             if (emitted.size() >= MAX_NODES) {
                 return;
             }
@@ -209,7 +163,7 @@ public class LensGroundingManager {
         if (object == null) {
             return result;
         }
-        for (String key : List.of("en", "zh", "ja")) {
+        for (String key : languageCatalog.contentCodes()) {
             String value = trim(object.getString(key));
             if (StringUtils.hasText(value)) {
                 result.put(key, value);
@@ -375,17 +329,36 @@ public class LensGroundingManager {
     }
 
     private String contentLanguage(String language) {
-        if (!StringUtils.hasText(language)) {
-            return "en";
-        }
-        String normalized = language.trim().toLowerCase(Locale.ROOT);
-        if (normalized.startsWith("zh") || normalized.contains("chinese")) {
-            return "zh";
-        }
-        if (normalized.startsWith("ja") || normalized.startsWith("jp") || normalized.contains("japanese")) {
-            return "ja";
-        }
-        return "en";
+        return languageCatalog.contentCode(language);
+    }
+
+    private String groundingSystemPrompt(boolean stream) {
+        String formatRules = stream
+                ? "One JSON object per line. No wrapper object or JSON array."
+                : "Output one compact JSON object per line. The first character must be '{'.";
+        return """
+                You are a strict structured multimodal grounding gateway.
+                Identify AT MOST 6 prominent, clear, distinct physical objects in the image.
+
+                Output schema for each object:
+                {"box_2d":[200,100,480,380],%s}
+
+                Coordinate rules:
+                - box_2d is [ymin,xmin,ymax,xmax] using normalized integers from 0 to 1000.
+                - The box must tightly cover the visible object body.
+
+                Label rules:
+                - Do NOT output an id.
+                - labels.en is the lowercase stable English identifier.
+                %s
+
+                Format rules:
+                - %s
+                - No prose, explanations, markdown, comments, or chain-of-thought.
+                """.formatted(
+                languageCatalog.groundingSchema(),
+                languageCatalog.groundingRules(),
+                formatRules);
     }
 
     private record AnchorPoint(double x, double y) {

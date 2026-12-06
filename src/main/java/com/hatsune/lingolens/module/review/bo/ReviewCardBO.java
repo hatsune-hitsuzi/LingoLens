@@ -29,7 +29,7 @@ public class ReviewCardBO {
 
     private String phonetic;
 
-    private String pronunciationUrl;
+    private String pronunciationLanguage;
 
     private String partOfSpeech;
 

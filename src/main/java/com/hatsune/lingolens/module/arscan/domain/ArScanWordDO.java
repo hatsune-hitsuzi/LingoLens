@@ -43,8 +43,8 @@ public class ArScanWordDO {
     @TableField(value = "phonetic", exist = false)
     private String phonetic;
 
-    @TableField(value = "pronunciation_url", exist = false)
-    private String pronunciationUrl;
+    @TableField(value = "pronunciation_language", exist = false)
+    private String pronunciationLanguage;
 
     @TableField(value = "part_of_speech", exist = false)
     private String partOfSpeech;

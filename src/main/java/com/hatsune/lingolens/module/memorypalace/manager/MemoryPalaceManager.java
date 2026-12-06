@@ -20,6 +20,7 @@ import com.hatsune.lingolens.module.memorypalace.support.SceneNameLocalizer;
 import com.hatsune.lingolens.infrastructure.id.DistributedIdGenerator;
 import com.hatsune.lingolens.module.user.domain.UserPreferenceDO;
 import com.hatsune.lingolens.module.user.manager.UserPreferenceManager;
+import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import com.hatsune.lingolens.module.wordasset.manager.WordAssetManager;
 import com.hatsune.lingolens.module.wordasset.manager.WordAssetWarmupManager;
 import lombok.RequiredArgsConstructor;
@@ -53,6 +54,7 @@ public class MemoryPalaceManager {
     private final WordAssetManager wordAssetManager;
     private final WordAssetWarmupManager wordAssetWarmupManager;
     private final UserPreferenceManager userPreferenceManager;
+    private final LanguagePairCatalog languageCatalog;
     private final SceneNameLocalizer sceneNameLocalizer;
     private final MemoryPalaceImageEnhancementManager imageEnhancementManager;
 
@@ -339,8 +341,8 @@ public class MemoryPalaceManager {
         return memoryPalaceWordMapper.searchWords(
                 userPkId,
                 keyword.trim(),
-                preference.getSourceLanguage(),
-                preference.getTargetLanguage(),
+                languageCatalog.contentCode(preference.getSourceLanguage()),
+                languageCatalog.contentCode(preference.getTargetLanguage()),
                 normalizeSearchLimit(limit));
     }
 

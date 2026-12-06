@@ -126,11 +126,14 @@ public class ReviewServiceImpl implements ReviewService {
                 .word(card.getWord())
                 .displayWord(card.getDisplayWord())
                 .phonetic(card.getPhonetic())
-                .pronunciationUrl(pronunciationUrlBuilder.buildFromPath(card.getPronunciationUrl()))
+                .pronunciationUrl(pronunciationUrlBuilder.build(
+                        card.getDisplayWord(), card.getPronunciationLanguage()))
                 .partOfSpeech(card.getPartOfSpeech())
                 .translation(card.getTranslation())
                 .definition(card.getDefinition())
                 .exampleSentence(card.getExampleSentence())
+                .examplePronunciationUrl(pronunciationUrlBuilder.buildExample(
+                        card.getExampleSentence(), card.getPronunciationLanguage()))
                 .exampleTranslation(card.getExampleTranslation())
                 .sourceImageUrl(card.getSourceImageUrl())
                 .build();

@@ -12,6 +12,7 @@ import com.hatsune.lingolens.module.wordasset.bo.GeneratedWordAssetBO;
 import com.hatsune.lingolens.module.wordasset.domain.WordAssetDO;
 import com.hatsune.lingolens.module.wordasset.mapper.WordAssetMapper;
 import com.hatsune.lingolens.module.wordasset.support.PronunciationUrlBuilder;
+import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -50,6 +51,7 @@ public class WordAssetManager {
     private final WordAssetGenerator wordAssetGenerator;
     private final PronunciationUrlBuilder pronunciationUrlBuilder;
     private final WordAssetDefaultsProperties wordAssetDefaultsProperties;
+    private final LanguagePairCatalog languageCatalog;
 
     public LensWordInfoBO resolveWord(LensWordDetailRequest request) {
         String wordKey = normalizeKey(request.getWord());
@@ -619,7 +621,6 @@ public class WordAssetManager {
         payload.put("pos", defaultIfBlank(pos, ""));
         payload.put("explanation", defaultIfBlank(explanation, ""));
         payload.put("example", defaultIfBlank(example, ""));
-        payload.put("pronunciationPath", pronunciationUrlBuilder.buildPath(defaultIfBlank(word, ""), lang));
         return payload;
     }
 
@@ -640,11 +641,6 @@ public class WordAssetManager {
         }
         String displayWord = defaultIfBlank(targetPayload.getString("word"), asset.getCanonicalWord());
         displayWord = defaultIfBlank(displayWord, asset.getWordKey());
-        String pronunciationBaseUrl = pronunciationUrlBuilder.baseUrl();
-        String pronunciationPath = defaultIfBlank(
-                targetPayload.getString("pronunciationPath"),
-                pronunciationUrlBuilder.buildPath(displayWord, targetLang)
-        );
         String pos = defaultIfBlank(targetPayload.getString("pos"), wordAssetDefaultsProperties.pos(targetLang));
         String explanation = defaultIfBlank(
                 cleanDirtyText(targetPayload.getString("explanation")),
@@ -669,9 +665,7 @@ public class WordAssetManager {
                 .word(asset.getWordKey())
                 .displayWord(displayWord)
                 .phonetic(phonetic)
-                .pronunciationBaseUrl(pronunciationBaseUrl)
-                .pronunciationPath(pronunciationPath)
-                .pronunciationUrl(pronunciationUrlBuilder.buildFromPath(pronunciationBaseUrl, pronunciationPath))
+                .pronunciationUrl(pronunciationUrlBuilder.build(displayWord, targetLang))
                 .pos(pos)
                 .partOfSpeech(pos)
                 .explanation(explanation)
@@ -679,6 +673,7 @@ public class WordAssetManager {
                 .definition(explanation)
                 .example(example)
                 .exampleSentence(example)
+                .examplePronunciationUrl(pronunciationUrlBuilder.buildExample(example, targetLang))
                 .exampleTranslation(exampleTranslation)
                 .assetImageUrl(asset.getAssetImageUrl())
                 .build();
@@ -839,21 +834,11 @@ public class WordAssetManager {
     }
 
     private String normalizeLanguage(String language, String defaultValue) {
-        return StringUtils.hasText(language) ? language.trim() : defaultValue;
+        return languageCatalog.normalize(StringUtils.hasText(language) ? language : defaultValue);
     }
 
     private String contentLanguage(String language) {
-        if (!StringUtils.hasText(language)) {
-            return "en";
-        }
-        String normalized = language.trim().toLowerCase(Locale.ROOT);
-        if (normalized.startsWith("zh")) {
-            return "zh";
-        }
-        if (normalized.startsWith("ja")) {
-            return "ja";
-        }
-        return "en";
+        return languageCatalog.contentCode(language);
     }
 
     private String defaultIfBlank(String value, String defaultValue) {

@@ -50,6 +50,8 @@ public class UserPreferenceResponse {
      */
     private String themeMode;
 
+    private List<LanguageDTO> languages;
+
     /**
      * 当前客户端可展示的语言方向列表，后续新增语言只扩展该列表。
      */

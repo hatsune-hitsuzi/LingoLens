@@ -68,7 +68,7 @@ public interface MemoryPalaceWordMapper {
                 asset.word_key AS word,
                 COALESCE(target_payload.payload ->> 'word', asset.canonical_word) AS display_word,
                 target_payload.payload ->> 'phonetic' AS phonetic,
-                COALESCE(target_payload.payload ->> 'pronunciationPath', '') AS pronunciation_url,
+                target_payload.payload ->> 'lang' AS pronunciation_language,
                 target_payload.payload ->> 'pos' AS part_of_speech,
                 COALESCE(source_payload.payload ->> 'word', asset.canonical_word) AS translation,
                 target_payload.payload ->> 'explanation' AS definition,
@@ -79,21 +79,13 @@ public interface MemoryPalaceWordMapper {
             LEFT JOIN LATERAL (
                 SELECT item.value AS payload
                 FROM jsonb_array_elements(asset.language_payloads::jsonb) AS item(value)
-                WHERE item.value ->> 'lang' = CASE
-                    WHEN lower(coalesce(#{targetLanguage}, 'en')) LIKE 'zh%' THEN 'zh'
-                    WHEN lower(coalesce(#{targetLanguage}, 'en')) LIKE 'ja%' THEN 'ja'
-                    ELSE 'en'
-                END
+                WHERE item.value ->> 'lang' = coalesce(#{targetLanguage}, 'en')
                 LIMIT 1
             ) target_payload ON TRUE
             LEFT JOIN LATERAL (
                 SELECT item.value AS payload
                 FROM jsonb_array_elements(asset.language_payloads::jsonb) AS item(value)
-                WHERE item.value ->> 'lang' = CASE
-                    WHEN lower(coalesce(#{sourceLanguage}, 'zh-CN')) LIKE 'zh%' THEN 'zh'
-                    WHEN lower(coalesce(#{sourceLanguage}, 'zh-CN')) LIKE 'ja%' THEN 'ja'
-                    ELSE 'en'
-                END
+                WHERE item.value ->> 'lang' = coalesce(#{sourceLanguage}, 'zh')
                 LIMIT 1
             ) source_payload ON TRUE
             WHERE word.user_pk_id = #{userPkId}

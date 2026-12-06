@@ -1,12 +1,13 @@
 package com.hatsune.lingolens.config;
 
 import lombok.Data;
+import lombok.RequiredArgsConstructor;
+import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -18,8 +19,11 @@ import java.util.Map;
  */
 @Data
 @Component
+@RequiredArgsConstructor
 @ConfigurationProperties(prefix = "lingolens.word-asset.defaults")
 public class WordAssetDefaultsProperties {
+
+    private final LanguagePairCatalog languageCatalog;
 
     private Map<String, String> phonetic = new HashMap<>();
 
@@ -58,16 +62,6 @@ public class WordAssetDefaultsProperties {
     }
 
     private String contentLanguage(String language) {
-        if (!StringUtils.hasText(language)) {
-            return "en";
-        }
-        String normalized = language.trim().toLowerCase(Locale.ROOT);
-        if (normalized.startsWith("zh")) {
-            return "zh";
-        }
-        if (normalized.startsWith("ja")) {
-            return "ja";
-        }
-        return "en";
+        return languageCatalog.contentCode(language);
     }
 }

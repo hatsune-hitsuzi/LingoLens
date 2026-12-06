@@ -1,87 +1,83 @@
 package com.hatsune.lingolens.module.wordasset.support;
 
-import org.springframework.beans.factory.annotation.Value;
+import com.hatsune.lingolens.config.GoogleTtsProperties;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
+import java.security.MessageDigest;
+import java.util.Base64;
 
-/**
- * @author hatsune_hitsuzi
- * @since 2026-05-26
- */
 @Component
 public class PronunciationUrlBuilder {
 
-    private static final String LEGACY_DICTVOICE_ORIGIN = "http://dict.youdao.com";
-    private static final String SECURE_DICTVOICE_ORIGIN = "https://dict.youdao.com";
+    private static final String AUDIO_PATH = "/api/tts/audio";
 
-    private final String dictVoiceBaseUrl;
-    private final String dictVoiceType;
+    private final GoogleTtsProperties properties;
 
-    public PronunciationUrlBuilder(
-            @Value("${lingolens.pronunciation.dictvoice.base-url:https://dict.youdao.com/dictvoice}") String dictVoiceBaseUrl,
-            @Value("${lingolens.pronunciation.dictvoice.type:2}") String dictVoiceType) {
-        this.dictVoiceBaseUrl = upgradeLegacyDictVoiceUrl(dictVoiceBaseUrl);
-        this.dictVoiceType = dictVoiceType;
-    }
-
-    public String build(String word) {
-        return build(word, "en");
+    public PronunciationUrlBuilder(GoogleTtsProperties properties) {
+        this.properties = properties;
     }
 
     public String build(String word, String language) {
-        return buildFromPath(buildPath(word, language));
+        return buildSigned(word, language, "word");
     }
 
-    public String buildFromPath(String pronunciationPath) {
-        return buildFromPath(dictVoiceBaseUrl, pronunciationPath);
+    public String buildExample(String example, String language) {
+        return buildSigned(example, language, "example");
     }
 
-    public String buildFromPath(String baseUrl, String pronunciationPath) {
-        if (!StringUtils.hasText(baseUrl) || !StringUtils.hasText(pronunciationPath)) {
+    private String baseUrl() {
+        String value = properties.getPublicBaseUrl() == null ? "" : properties.getPublicBaseUrl().trim();
+        while (value.endsWith("/")) {
+            value = value.substring(0, value.length() - 1);
+        }
+        return value + AUDIO_PATH;
+    }
+
+    public boolean validSignature(String text, String language, String mode, String signature) {
+        if (!StringUtils.hasText(signature)) {
+            return false;
+        }
+        byte[] expected = sign(text, language, mode).getBytes(StandardCharsets.UTF_8);
+        byte[] actual = signature.trim().getBytes(StandardCharsets.UTF_8);
+        return MessageDigest.isEqual(expected, actual);
+    }
+
+    private String buildSigned(String text, String language, String mode) {
+        if (!StringUtils.hasText(text)) {
             return "";
         }
-        String normalizedBaseUrl = upgradeLegacyDictVoiceUrl(baseUrl.trim());
-        String normalizedPath = upgradeLegacyDictVoiceUrl(pronunciationPath.trim());
-        if (normalizedPath.startsWith("http://") || normalizedPath.startsWith("https://")) {
-            return normalizedPath;
-        }
-        if (normalizedPath.startsWith("?") || normalizedPath.startsWith("&")) {
-            return normalizedBaseUrl + normalizedPath;
-        }
-        if (normalizedBaseUrl.endsWith("/") || normalizedPath.startsWith("/")) {
-            return normalizedBaseUrl + normalizedPath;
-        }
-        return normalizedBaseUrl + "/" + normalizedPath;
+        String normalizedText = text.trim();
+        String normalizedLanguage = properties.normalizeLanguage(language);
+        String normalizedMode = "example".equalsIgnoreCase(mode) ? "example" : "word";
+        return baseUrl()
+                + "?text=" + encode(normalizedText)
+                + "&language=" + encode(normalizedLanguage)
+                + "&mode=" + normalizedMode
+                + "&signature=" + encode(sign(normalizedText, normalizedLanguage, normalizedMode));
     }
 
-    private String upgradeLegacyDictVoiceUrl(String value) {
-        if (value.startsWith(LEGACY_DICTVOICE_ORIGIN)) {
-            return SECURE_DICTVOICE_ORIGIN + value.substring(LEGACY_DICTVOICE_ORIGIN.length());
+    private String sign(String text, String language, String mode) {
+        try {
+            String normalizedText = text == null ? "" : text.trim();
+            String normalizedLanguage = properties.normalizeLanguage(language);
+            String normalizedMode = "example".equalsIgnoreCase(mode) ? "example" : "word";
+            String payload = normalizedMode + "|" + normalizedLanguage + "|" + normalizedText;
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(properties.getSigningSecret().getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException("failed to sign TTS URL", e);
         }
-        return value;
     }
 
-    public String baseUrl() {
-        return dictVoiceBaseUrl;
+    private String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
-    public String buildPath(String word, String language) {
-        if (!StringUtils.hasText(word)) {
-            return "";
-        }
-        String encodedWord = URLEncoder.encode(word.trim(), StandardCharsets.UTF_8).replace("+", "%20");
-        String separator = dictVoiceBaseUrl.contains("?") ? "&" : "?";
-        String normalizedLanguage = StringUtils.hasText(language) ? language.trim().toLowerCase(Locale.ROOT) : "en";
-        if (normalizedLanguage.startsWith("ja")) {
-            return separator + "le=jap&audio=" + encodedWord + "&type=3";
-        }
-        if (normalizedLanguage.startsWith("zh")) {
-            return separator + "le=zh&audio=" + encodedWord + "&type=2";
-        }
-        return separator + "audio=" + encodedWord + "&type=" + dictVoiceType;
-    }
 }

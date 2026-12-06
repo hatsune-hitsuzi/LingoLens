@@ -21,7 +21,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(userTokenInterceptor)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/user/auth/**");
+                .excludePathPatterns("/api/user/auth/**", "/api/tts/audio", "/api/languages");
     }
 
     @Override
