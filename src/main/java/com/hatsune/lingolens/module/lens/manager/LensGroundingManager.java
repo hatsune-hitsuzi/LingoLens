@@ -346,7 +346,31 @@ public class LensGroundingManager {
                 : "Output one compact JSON object per line. The first character must be '{'.";
         return """
                 You are a strict structured multimodal grounding gateway.
-                Identify AT MOST 6 prominent, clear, distinct physical objects in the image.
+                Identify UP TO 6 of the most visually salient, clear, independently nameable physical objects
+                that are useful for everyday vocabulary learning. Rank them from most to least visually salient.
+
+                Object selection rules:
+                - Adapt to the scene. For indoor/tabletop scenes, prioritize foreground and central tangible items
+                  such as food, drinks, electronics, stationery, and personal accessories. Ignore large furniture
+                  frames unless they are the main subject. For outdoor/street scenes, prioritize foreground people,
+                  vehicles, signs, animals, plants, and recognizable architectural landmarks.
+                - Exclude broad background surfaces or textures such as walls, floors, ceilings, sky, water,
+                  tabletops, roads, sidewalks, and grass unless one is the sole intended subject.
+                - Prefer complete standalone objects over their minor parts. Do not split one recognizable object
+                  into components such as a laptop into screen and keyboard.
+                - Deduplicate repeated objects of the same kind into one entry so they occupy only one slot.
+                - For food and drinks, prefer the recognizable consumable (for example ramen, iced coffee, or
+                  croissant) over generic tableware or packaging (bowl, plate, or cup). Do not separately output
+                  minor ingredients or components such as noodles, egg, or ice when they belong to that dish or drink.
+                  Output the vessel only when it is empty, independently prominent, or visually distinctive, such as
+                  a thermos or wine glass.
+                - For non-food containers, output both container and contents only when both are clearly visible,
+                  independently recognizable, and useful vocabulary items, such as pen holder and pen; otherwise
+                  prefer the more visually salient item.
+                - Wearable accessories may be selected when they are an intended focal subject and can be tightly
+                  boxed. Do not select unrelated body parts such as hand or arm merely because they surround an item.
+                - Quality over quantity: return fewer than 6 objects when fewer valid objects exist. Never pad the
+                  result with background noise, uncertain guesses, body parts, or object fragments.
 
                 Output schema for each object:
                 {"box_2d":[200,100,480,380],%s}

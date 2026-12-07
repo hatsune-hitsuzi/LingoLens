@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -124,5 +125,29 @@ class LensGroundingManagerTest {
 
         org.mockito.Mockito.verify(llmClient).completeJsonArray(
                 argThat(prompt -> !prompt.contains("],{\"labels\"")), anyString(), anyString());
+    }
+
+    @Test
+    void groundingPromptPrioritizesMeaningfulObjectsAndFoodContents() {
+        LingoLensLlmClient llmClient = mock(LingoLensLlmClient.class);
+        GroundingPhoneticService phoneticService = mock(GroundingPhoneticService.class);
+        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService, new LanguagePairCatalog());
+        String[] capturedPrompt = new String[1];
+        when(llmClient.completeJsonArray(anyString(), anyString(), anyString())).thenAnswer(invocation -> {
+            capturedPrompt[0] = invocation.getArgument(0);
+            return new JSONArray();
+        });
+
+        manager.recognize("image", "zh-CN", "ja", 100, 100);
+
+        String prompt = capturedPrompt[0].replaceAll("\\s+", " ");
+        assertTrue(prompt.contains("Adapt to the scene"));
+        assertTrue(prompt.contains("Exclude broad background surfaces"));
+        assertTrue(prompt.contains("Deduplicate repeated objects"));
+        assertTrue(prompt.contains("For food and drinks, prefer the recognizable consumable"));
+        assertTrue(prompt.contains("croissant) over generic tableware"));
+        assertTrue(prompt.contains("Do not separately output minor ingredients"));
+        assertTrue(prompt.contains("For non-food containers"));
+        assertTrue(prompt.contains("Quality over quantity"));
     }
 }
