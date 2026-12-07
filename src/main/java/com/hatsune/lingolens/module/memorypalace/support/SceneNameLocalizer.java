@@ -24,7 +24,7 @@ public class SceneNameLocalizer {
             entry("夜间学习角", "夜间学习角", "Night Study Corner", "夜の学習コーナー"),
             entry("现场扫描", "现场扫描", "Live Scan", "ライブスキャン"),
             entry("扫描场景", "扫描场景", "Scan Scene", "スキャンシーン"),
-            entry("今日卡片池", "今日卡片池", "Today's Cards", "今日のカード"),
+            entry("今日卡片池", "记忆", "Memories", "記憶", "Souvenirs", "Recuerdos", "ذكريات"),
             entry("Default Scene", "默认场景", "Default Scene", "デフォルトシーン")
     );
 
@@ -88,7 +88,17 @@ public class SceneNameLocalizer {
     }
 
     private static Map.Entry<String, LocalizedSceneName> entry(String key, String zh, String en, String ja) {
-        return Map.entry(key, new LocalizedSceneName(zh, en, ja));
+        return Map.entry(key, new LocalizedSceneName(zh, en, ja, en, en, en));
+    }
+
+    private static Map.Entry<String, LocalizedSceneName> entry(String key,
+                                                               String zh,
+                                                               String en,
+                                                               String ja,
+                                                               String fr,
+                                                               String es,
+                                                               String ar) {
+        return Map.entry(key, new LocalizedSceneName(zh, en, ja, fr, es, ar));
     }
 
     private boolean containsAny(String text, String... needles) {
@@ -112,15 +122,31 @@ public class SceneNameLocalizer {
         if (lower.startsWith("en")) {
             return "en";
         }
+        if (lower.startsWith("fr")) {
+            return "fr";
+        }
+        if (lower.startsWith("es")) {
+            return "es";
+        }
+        if (lower.startsWith("ar")) {
+            return "ar";
+        }
         return "zh";
     }
 
-    private record LocalizedSceneName(String zh, String en, String ja) {
+    private record LocalizedSceneName(String zh, String en, String ja, String fr, String es, String ar) {
+
+        private LocalizedSceneName(String zh, String en, String ja) {
+            this(zh, en, ja, en, en, en);
+        }
 
         private String textFor(String languageKey) {
             return switch (languageKey) {
                 case "ja" -> ja;
                 case "en" -> en;
+                case "fr" -> fr;
+                case "es" -> es;
+                case "ar" -> ar;
                 default -> zh;
             };
         }
@@ -128,7 +154,10 @@ public class SceneNameLocalizer {
         private boolean contains(String keyword) {
             return zh.toLowerCase(Locale.ROOT).contains(keyword)
                     || en.toLowerCase(Locale.ROOT).contains(keyword)
-                    || ja.toLowerCase(Locale.ROOT).contains(keyword);
+                    || ja.toLowerCase(Locale.ROOT).contains(keyword)
+                    || fr.toLowerCase(Locale.ROOT).contains(keyword)
+                    || es.toLowerCase(Locale.ROOT).contains(keyword)
+                    || ar.toLowerCase(Locale.ROOT).contains(keyword);
         }
     }
 }
