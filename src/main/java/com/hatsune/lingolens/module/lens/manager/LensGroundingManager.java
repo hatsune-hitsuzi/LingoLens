@@ -137,7 +137,7 @@ public class LensGroundingManager {
         String id = normalizeId(defaultText(item.getString("id"), labels.get("en")));
         JSONArray polygonValue = item.getJSONArray("polygon");
         if (polygonValue == null) {
-            polygonValue = box2dPolygon(item.getJSONArray("box_2d"));
+            polygonValue = box2dPolygon(item.get("box_2d"));
         }
         List<List<Double>> polygon = normalizePolygon(polygonValue, imageWidth, imageHeight);
         if (!StringUtils.hasText(id) || polygon.size() < 3) {
@@ -228,7 +228,15 @@ public class LensGroundingManager {
         return points;
     }
 
-    private JSONArray box2dPolygon(JSONArray box) {
+    private JSONArray box2dPolygon(Object boxValue) {
+        JSONArray box = boxValue instanceof JSONArray array ? array : null;
+        if (box == null && boxValue instanceof JSONObject object) {
+            box = JSONArray.of(
+                    object.getDouble("ymin"),
+                    object.getDouble("xmin"),
+                    object.getDouble("ymax"),
+                    object.getDouble("xmax"));
+        }
         if (box == null || box.size() < 4) {
             return null;
         }

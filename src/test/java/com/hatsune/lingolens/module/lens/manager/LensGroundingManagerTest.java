@@ -85,6 +85,32 @@ class LensGroundingManagerTest {
     }
 
     @Test
+    void recognizeStreamAcceptsGeminiObjectShapedBox() {
+        LingoLensLlmClient llmClient = mock(LingoLensLlmClient.class);
+        GroundingPhoneticService phoneticService = mock(GroundingPhoneticService.class);
+        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService, new LanguagePairCatalog());
+        when(phoneticService.enrich(anyMap(), anyMap())).thenReturn(Map.of("ja", "リストバンド (risutobando)"));
+        doAnswer(invocation -> {
+            Consumer<String> onLine = invocation.getArgument(3);
+            onLine.accept("""
+                    {"box_2d":{"ymin":302,"xmin":444,"ymax":591,"xmax":875},"labels":{"zh":"手镯","en":"wristband","ja":"リストバンド"},"phonetics":{"ja":"リストバンド (risutobando)"}}
+                    """);
+            return null;
+        }).when(llmClient).completeGroundingJsonLineStream(
+                anyString(), anyString(), anyString(), org.mockito.ArgumentMatchers.any());
+        List<LensGroundingNodeDTO> emitted = new java.util.ArrayList<>();
+
+        manager.recognizeStream("image", "zh-CN", "ja", 1000, 1000, emitted::add);
+
+        assertEquals(1, emitted.size());
+        assertEquals("wristband", emitted.get(0).getId());
+        assertEquals("リストバンド", emitted.get(0).getLearningWord());
+        assertEquals("手镯", emitted.get(0).getNativeTranslation());
+        assertEquals(List.of(44.4D, 30.2D), emitted.get(0).getPolygon().get(0));
+        assertEquals(List.of(87.5D, 59.1D), emitted.get(0).getPolygon().get(2));
+    }
+
+    @Test
     void groundingPromptUsesOneValidObjectSchema() {
         LingoLensLlmClient llmClient = mock(LingoLensLlmClient.class);
         GroundingPhoneticService phoneticService = mock(GroundingPhoneticService.class);
