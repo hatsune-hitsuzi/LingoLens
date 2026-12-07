@@ -55,4 +55,44 @@ class MemoryPalaceManagerTest {
 
         verify(wordMapper).listByPalace(userId, palaceId, "ja", "zh", 20, 0);
     }
+
+    @Test
+    void searchWordsKeepsArabicAndSpanishPayloadCodes() {
+        MemoryPalaceMapper palaceMapper = mock(MemoryPalaceMapper.class);
+        MemoryPalaceWordMapper wordMapper = mock(MemoryPalaceWordMapper.class);
+        UserPreferenceManager preferenceManager = mock(UserPreferenceManager.class);
+        LanguagePairCatalog catalog = new LanguagePairCatalog();
+        catalog.setLanguages(List.of(
+                language("ar-EG", "ar"),
+                language("es", "es")));
+        MemoryPalaceManager manager = new MemoryPalaceManager(
+                palaceMapper,
+                wordMapper,
+                mock(DistributedIdGenerator.class),
+                mock(ArScanWordManager.class),
+                mock(WordAssetManager.class),
+                mock(WordAssetWarmupManager.class),
+                preferenceManager,
+                catalog,
+                mock(SceneNameLocalizer.class),
+                mock(MemoryPalaceImageEnhancementManager.class));
+        Long userId = 7L;
+        when(preferenceManager.getPreference(userId)).thenReturn(UserPreferenceDO.builder()
+                .sourceLanguage("ar-EG")
+                .targetLanguage("es")
+                .build());
+
+        manager.searchWords(userId, "libro", 20);
+
+        verify(wordMapper).searchWords(userId, "libro", "ar", "es", 20);
+    }
+
+    private LanguagePairCatalog.LanguageSpec language(String code, String contentCode) {
+        LanguagePairCatalog.LanguageSpec spec = new LanguagePairCatalog.LanguageSpec();
+        spec.setCode(code);
+        spec.setContentCode(contentCode);
+        spec.setName(code);
+        spec.setNativeName(code);
+        return spec;
+    }
 }

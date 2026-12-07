@@ -199,21 +199,13 @@ public interface MemoryPalaceWordMapper {
             LEFT JOIN LATERAL (
                 SELECT item.value AS payload
                 FROM jsonb_array_elements(asset.language_payloads::jsonb) AS item(value)
-                WHERE item.value ->> 'lang' = CASE
-                    WHEN lower(coalesce(#{targetLanguage}, 'en')) LIKE 'zh%' THEN 'zh'
-                    WHEN lower(coalesce(#{targetLanguage}, 'en')) LIKE 'ja%' THEN 'ja'
-                    ELSE 'en'
-                END
+                WHERE item.value ->> 'lang' = coalesce(#{targetLanguage}, 'en')
                 LIMIT 1
             ) target_payload ON TRUE
             LEFT JOIN LATERAL (
                 SELECT item.value AS payload
                 FROM jsonb_array_elements(asset.language_payloads::jsonb) AS item(value)
-                WHERE item.value ->> 'lang' = CASE
-                    WHEN lower(coalesce(#{sourceLanguage}, 'zh-CN')) LIKE 'zh%' THEN 'zh'
-                    WHEN lower(coalesce(#{sourceLanguage}, 'zh-CN')) LIKE 'ja%' THEN 'ja'
-                    ELSE 'en'
-                END
+                WHERE item.value ->> 'lang' = coalesce(#{sourceLanguage}, 'zh')
                 LIMIT 1
             ) source_payload ON TRUE
             WHERE word.user_pk_id = #{userPkId}
@@ -225,16 +217,8 @@ public interface MemoryPalaceWordMapper {
                       SELECT 1
                       FROM jsonb_array_elements(asset.language_payloads::jsonb) AS search_item(value)
                       WHERE search_item.value ->> 'lang' IN (
-                          CASE
-                              WHEN lower(coalesce(#{sourceLanguage}, 'zh-CN')) LIKE 'zh%' THEN 'zh'
-                              WHEN lower(coalesce(#{sourceLanguage}, 'zh-CN')) LIKE 'ja%' THEN 'ja'
-                              ELSE 'en'
-                          END,
-                          CASE
-                              WHEN lower(coalesce(#{targetLanguage}, 'en')) LIKE 'zh%' THEN 'zh'
-                              WHEN lower(coalesce(#{targetLanguage}, 'en')) LIKE 'ja%' THEN 'ja'
-                              ELSE 'en'
-                          END
+                          coalesce(#{sourceLanguage}, 'zh'),
+                          coalesce(#{targetLanguage}, 'en')
                       )
                         AND (
                             search_item.value ->> 'word' ILIKE CONCAT('%', #{keyword}, '%')
