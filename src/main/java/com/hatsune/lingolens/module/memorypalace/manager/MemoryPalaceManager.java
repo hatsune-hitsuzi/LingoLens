@@ -366,8 +366,8 @@ public class MemoryPalaceManager {
         List<MemoryPalaceWordDO> words = memoryPalaceWordMapper.listByPalace(
                 userPkId,
                 palace.getId(),
-                preference.getSourceLanguage(),
-                preference.getTargetLanguage(),
+                languageCatalog.contentCode(preference.getSourceLanguage()),
+                languageCatalog.contentCode(preference.getTargetLanguage()),
                 pageSize,
                 offset);
         Integer total = memoryPalaceWordMapper.countByPalace(userPkId, palace.getId());

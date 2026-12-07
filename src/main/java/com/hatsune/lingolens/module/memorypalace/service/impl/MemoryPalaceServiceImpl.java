@@ -544,7 +544,7 @@ public class MemoryPalaceServiceImpl implements MemoryPalaceService {
                 .phonetic(word.getPhonetic())
                 .pronunciationUrl(pronunciationUrlBuilder.build(
                         word.getDisplayWord(), word.getPronunciationLanguage()))
-                .partOfSpeech(word.getPartOfSpeech())
+                .partOfSpeech(cleanPartOfSpeech(word.getPartOfSpeech()))
                 .translation(word.getTranslation())
                 .definition(word.getDefinition())
                 .exampleSentence(word.getExampleSentence())
@@ -558,5 +558,13 @@ public class MemoryPalaceServiceImpl implements MemoryPalaceService {
 
     private String formatPalaceDate(OffsetDateTime value) {
         return value == null ? "" : value.format(PALACE_DATE_FORMATTER);
+    }
+
+    private String cleanPartOfSpeech(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String trimmed = value.trim();
+        return trimmed.matches("[\\p{P}\\p{S}\\s]+") ? "" : trimmed;
     }
 }
