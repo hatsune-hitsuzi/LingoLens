@@ -85,6 +85,21 @@ public interface WordAssetMapper {
                     FROM jsonb_array_elements(language_payloads::jsonb) AS payload(value)
                     WHERE payload.value ->> 'lang' = 'ja'
                 )
+                OR NOT EXISTS (
+                    SELECT 1
+                    FROM jsonb_array_elements(language_payloads::jsonb) AS payload(value)
+                    WHERE payload.value ->> 'lang' = 'fr'
+                )
+                OR NOT EXISTS (
+                    SELECT 1
+                    FROM jsonb_array_elements(language_payloads::jsonb) AS payload(value)
+                    WHERE payload.value ->> 'lang' = 'es'
+                )
+                OR NOT EXISTS (
+                    SELECT 1
+                    FROM jsonb_array_elements(language_payloads::jsonb) AS payload(value)
+                    WHERE payload.value ->> 'lang' = 'ar'
+                )
                 OR EXISTS (
                     SELECT 1
                     FROM jsonb_array_elements(language_payloads::jsonb) AS payload(value)
@@ -99,4 +114,30 @@ public interface WordAssetMapper {
             """)
     List<WordAssetDO> selectPendingEnrichment(@Param("limit") int limit,
                                               @Param("minAgeMinutes") int minAgeMinutes);
+
+    @Select("""
+            <script>
+            WITH required(lang) AS (
+                VALUES
+                <foreach collection='languageCodes' item='languageCode' separator=','>
+                    (#{languageCode})
+                </foreach>
+            )
+            SELECT *
+            FROM word_assets asset
+            WHERE EXISTS (
+                SELECT 1
+                FROM required
+                WHERE NOT EXISTS (
+                    SELECT 1
+                    FROM jsonb_array_elements(COALESCE(NULLIF(asset.language_payloads, ''), '[]')::jsonb) AS payload(value)
+                    WHERE payload.value ->> 'lang' = required.lang
+                )
+            )
+            ORDER BY asset.id
+            LIMIT #{limit}
+            </script>
+            """)
+    List<WordAssetDO> selectMissingLanguagePayloads(@Param("languageCodes") List<String> languageCodes,
+                                                    @Param("limit") int limit);
 }

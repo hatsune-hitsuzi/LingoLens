@@ -74,7 +74,7 @@ public interface ReviewRecordMapper {
                     asset.word_key AS word,
                     COALESCE(target_payload.payload ->> 'word', asset.canonical_word) AS display_word,
                     target_payload.payload ->> 'phonetic' AS phonetic,
-                    target_payload.payload ->> 'lang' AS pronunciation_language,
+                    COALESCE(target_payload.payload ->> 'lang', #{targetLanguage}) AS pronunciation_language,
                     target_payload.payload ->> 'pos' AS part_of_speech,
                     COALESCE(source_payload.payload ->> 'word', asset.canonical_word) AS translation,
                     target_payload.payload ->> 'explanation' AS definition,

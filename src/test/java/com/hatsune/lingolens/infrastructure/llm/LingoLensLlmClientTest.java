@@ -63,6 +63,19 @@ class LingoLensLlmClientTest {
         }
     }
 
+    @Test
+    void groundingParserRepairsGeminiExtraObjectOpenerAndConcatenatedObjects() {
+        LingoLensLlmClient client = new LingoLensLlmClient(new LingoLensLlmProperties());
+
+        JSONArray result = client.parseGroundingContent("""
+                {"box_2d":[284,52,545,642],{"labels":{"en":"wallet","ja":"財布","zh":"钱包"},"phonetics":{"ja":"さいふ"}}} {"box_2d":[484,584,622,796],{"labels":{"en":"key","ja":"鍵","zh":"钥匙"},"phonetics":{"ja":"かぎ"}}}
+                """);
+
+        assertEquals(2, result.size());
+        assertEquals("wallet", result.getJSONObject(0).getJSONObject("labels").getString("en"));
+        assertEquals("key", result.getJSONObject(1).getJSONObject("labels").getString("en"));
+    }
+
     private String onePixelPng() {
         byte[] png = Base64.getDecoder().decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");

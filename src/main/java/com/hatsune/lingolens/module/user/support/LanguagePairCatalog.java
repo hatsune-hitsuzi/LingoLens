@@ -120,6 +120,11 @@ public class LanguagePairCatalog {
         return "{\"labels\":" + labelJson + ",\"phonetics\":" + phoneticJson + "}";
     }
 
+    public String groundingSchemaFields() {
+        String schema = groundingSchema();
+        return schema.length() >= 2 ? schema.substring(1, schema.length() - 1) : schema;
+    }
+
     public String groundingRules() {
         return validLanguages().stream()
                 .map(language -> "- labels." + contentCode(language.getCode())

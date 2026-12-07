@@ -48,14 +48,10 @@ public class WordAssetWarmupManager {
         }
         log.info("word asset warmup start, wordCount={}, wordKeys={}", wordKeys.size(), wordKeys);
         for (String wordKey : wordKeys) {
-            if (wordAssetManager.hasLlmBackedAsset(wordKey)) {
-                log.info("word asset warmup skipped, reason=already_llm_backed, wordKey={}", wordKey);
-                continue;
-            }
             for (LanguagePairDTO pair : languagePairCatalog.supportedPairs()) {
-                if (wordAssetManager.hasLlmBackedAsset(wordKey)) {
-                    log.info("word asset warmup stop remaining pairs, reason=already_llm_backed, wordKey={}", wordKey);
-                    break;
+                if (wordAssetManager.hasLanguagePayloads(
+                        wordKey, pair.getSourceLanguage(), pair.getTargetLanguage())) {
+                    continue;
                 }
                 try {
                     redisDistributedLock.execute(
@@ -89,6 +85,37 @@ public class WordAssetWarmupManager {
         log.info("word asset warmup finished, wordCount={}", wordKeys.size());
     }
 
+    public BackfillResult backfillMissingLanguageAssets(int limit, boolean dryRun) {
+        int normalizedLimit = Math.min(Math.max(limit, 1), 10_000);
+        List<WordAssetDO> assets = wordAssetMapper.selectMissingLanguagePayloads(
+                languagePairCatalog.contentCodes(), normalizedLimit);
+        if (assets == null || assets.isEmpty()) {
+            return new BackfillResult(0, 0, 0);
+        }
+        if (dryRun) {
+            log.info("word asset language backfill dry-run, missingCount={}, wordKeys={}",
+                    assets.size(), assets.stream().map(WordAssetDO::getWordKey).toList());
+            return new BackfillResult(assets.size(), 0, 0);
+        }
+        int succeeded = 0;
+        int failed = 0;
+        for (WordAssetDO asset : assets) {
+            try {
+                warmupCoreLanguagePairs(List.of(asset.getWordKey()));
+                if (wordAssetManager.hasAllConfiguredLanguagePayloads(asset.getWordKey())) {
+                    succeeded++;
+                } else {
+                    failed++;
+                }
+            } catch (Exception e) {
+                failed++;
+                log.warn("word asset language backfill failed, assetId={}, wordKey={}",
+                        asset.getId(), asset.getWordKey(), e);
+            }
+        }
+        return new BackfillResult(assets.size(), succeeded, failed);
+    }
+
     @Scheduled(
             fixedDelayString = "${lingolens.word-asset.repair-delay-ms:180000}",
             initialDelayString = "${lingolens.word-asset.repair-initial-delay-ms:90000}")
@@ -118,5 +145,8 @@ public class WordAssetWarmupManager {
             wordKeys.add(word.trim().toLowerCase(Locale.ROOT));
         }
         return wordKeys;
+    }
+
+    public record BackfillResult(int selected, int succeeded, int failed) {
     }
 }

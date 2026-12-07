@@ -17,6 +17,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.argThat;
 
 class LensGroundingManagerTest {
 
@@ -81,5 +82,21 @@ class LensGroundingManagerTest {
         assertEquals(14.15D, node.getY(), 0.001D);
         assertEquals(List.of(36.8D, 0D), node.getPolygon().get(0));
         assertEquals(List.of(82.7D, 28.3D), node.getPolygon().get(2));
+    }
+
+    @Test
+    void groundingPromptUsesOneValidObjectSchema() {
+        LingoLensLlmClient llmClient = mock(LingoLensLlmClient.class);
+        GroundingPhoneticService phoneticService = mock(GroundingPhoneticService.class);
+        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService, new LanguagePairCatalog());
+        when(llmClient.completeJsonArray(
+                argThat(prompt -> prompt.contains("{\"box_2d\":[200,100,480,380],\"labels\":")),
+                anyString(),
+                anyString())).thenReturn(new JSONArray());
+
+        manager.recognize("image", "ja", "zh-CN", 100, 100);
+
+        org.mockito.Mockito.verify(llmClient).completeJsonArray(
+                argThat(prompt -> !prompt.contains("],{\"labels\"")), anyString(), anyString());
     }
 }

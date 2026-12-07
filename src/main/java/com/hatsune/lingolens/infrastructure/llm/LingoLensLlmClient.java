@@ -547,17 +547,18 @@ public class LingoLensLlmClient {
         return parseGroundingContent(chatContent(responseBody));
     }
 
-    private JSONArray parseGroundingContent(String rawContent) {
+    JSONArray parseGroundingContent(String rawContent) {
         String content = stripJsonFence(StringUtils.hasText(rawContent) ? rawContent : "");
         if (!StringUtils.hasText(content)) {
             return new JSONArray();
         }
+        // Gemini occasionally inserts an extra object opener between box_2d and
+        // labels (e.g. {"box_2d":[...],{"labels":...}}) and may concatenate
+        // all objects on one line. Repair only this known schema deviation, then
+        // extract balanced top-level objects independently.
+        content = content.replaceAll(",\\s*\\{\\s*(?=\"(?:labels|phonetics)\"\\s*:)", ",");
         JSONArray lineItems = new JSONArray();
-        for (String line : content.split("\\R")) {
-            String candidate = line.trim();
-            if (!candidate.startsWith("{") || !candidate.endsWith("}")) {
-                continue;
-            }
+        for (String candidate : extractTopLevelJsonObjects(content)) {
             try {
                 JSONObject item = JSON.parseObject(candidate);
                 if (item.getJSONObject("labels") != null) {
@@ -598,6 +599,45 @@ public class LingoLensLlmClient {
             log.warn("llm grounding json array parse failed, contentSnippet={}", snippet(content), e);
         }
         return new JSONArray();
+    }
+
+    private List<String> extractTopLevelJsonObjects(String content) {
+        List<String> objects = new java.util.ArrayList<>();
+        int start = -1;
+        int depth = 0;
+        boolean inString = false;
+        boolean escaping = false;
+        for (int index = 0; index < content.length(); index++) {
+            char ch = content.charAt(index);
+            if (escaping) {
+                escaping = false;
+                continue;
+            }
+            if (inString && ch == '\\') {
+                escaping = true;
+                continue;
+            }
+            if (ch == '"') {
+                inString = !inString;
+                continue;
+            }
+            if (inString) {
+                continue;
+            }
+            if (ch == '{') {
+                if (depth == 0) {
+                    start = index;
+                }
+                depth++;
+            } else if (ch == '}' && depth > 0) {
+                depth--;
+                if (depth == 0 && start >= 0) {
+                    objects.add(content.substring(start, index + 1));
+                    start = -1;
+                }
+            }
+        }
+        return objects;
     }
 
     private String extractJsonObject(String content) {

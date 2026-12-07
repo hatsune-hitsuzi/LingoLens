@@ -356,7 +356,7 @@ public class LensGroundingManager {
                 - %s
                 - No prose, explanations, markdown, comments, or chain-of-thought.
                 """.formatted(
-                languageCatalog.groundingSchema(),
+                languageCatalog.groundingSchemaFields(),
                 languageCatalog.groundingRules(),
                 formatRules);
     }

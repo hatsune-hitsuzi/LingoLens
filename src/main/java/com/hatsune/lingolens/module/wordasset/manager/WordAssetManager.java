@@ -135,6 +135,19 @@ public class WordAssetManager {
         return asset == null ? null : toWordInfo(asset, normalizedSourceLanguage, normalizedTargetLanguage);
     }
 
+    public boolean hasLanguagePayloads(String word, String sourceLanguage, String targetLanguage) {
+        WordAssetDO asset = findByWordKey(normalizeKey(word));
+        return asset != null
+                && hasPayload(asset, sourceLanguage)
+                && hasPayload(asset, targetLanguage);
+    }
+
+    public boolean hasAllConfiguredLanguagePayloads(String word) {
+        WordAssetDO asset = findByWordKey(normalizeKey(word));
+        return asset != null && languageCatalog.getLanguages().stream()
+                .allMatch(language -> hasPayload(asset, language.getCode()));
+    }
+
     public LensWordInfoBO resolveWordFast(String word, String sourceLanguage, String targetLanguage) {
         String wordKey = normalizeKey(word);
         String normalizedSourceLanguage = normalizeLanguage(sourceLanguage, "zh-CN");
