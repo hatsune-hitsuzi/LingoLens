@@ -354,6 +354,10 @@ public class LensGroundingManager {
                   such as food, drinks, electronics, stationery, and personal accessories. Ignore large furniture
                   frames unless they are the main subject. For outdoor/street scenes, prioritize foreground people,
                   vehicles, signs, animals, plants, and recognizable architectural landmarks.
+                - Prioritize sharply focused objects in the immediate foreground over blurred, out-of-focus
+                  background objects. When a user holds a small item close to the camera, select and rank that
+                  focused item ahead of blurred background electronics or furniture, even when those background
+                  objects are larger in the frame.
                 - Exclude broad background surfaces or textures such as walls, floors, ceilings, sky, water,
                   tabletops, roads, sidewalks, and grass unless one is the sole intended subject.
                 - Prefer complete standalone objects over their minor parts. Do not split one recognizable object

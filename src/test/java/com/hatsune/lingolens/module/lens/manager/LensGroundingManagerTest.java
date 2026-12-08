@@ -142,6 +142,8 @@ class LensGroundingManagerTest {
 
         String prompt = capturedPrompt[0].replaceAll("\\s+", " ");
         assertTrue(prompt.contains("Adapt to the scene"));
+        assertTrue(prompt.contains("Prioritize sharply focused objects"));
+        assertTrue(prompt.contains("blurred background electronics"));
         assertTrue(prompt.contains("Exclude broad background surfaces"));
         assertTrue(prompt.contains("Deduplicate repeated objects"));
         assertTrue(prompt.contains("For food and drinks, prefer the recognizable consumable"));
