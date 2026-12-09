@@ -31,6 +31,10 @@ pipeline {
         GEMINI_API_KEY_CREDENTIALS_ID = 'lingolens-gemini-api-key'
         OPENAI_LLM_AUTHORIZATION_CREDENTIALS_ID = 'lingolens-openai-llm-authorization'
         GOOGLE_TTS_SERVICE_ACCOUNT_CREDENTIALS_ID = 'lingolens-google-tts-service-account-json'
+        DB_CREDENTIALS_ID = 'lingolens-db'
+        REDIS_PASSWORD_CREDENTIALS_ID = 'lingolens-redis-password'
+        MINIO_CREDENTIALS_ID = 'lingolens-minio'
+        JWT_SECRET_CREDENTIALS_ID = 'lingolens-jwt-secret'
         APP_CONTAINER_NAME = 'lingolens-app'
         APP_CONTAINER_PORT = '8080'
     }
@@ -235,7 +239,11 @@ void dockerDeploy() {
         withCredentials([
                 string(credentialsId: env.GEMINI_API_KEY_CREDENTIALS_ID, variable: 'GEMINI_API_KEY'),
                 string(credentialsId: env.OPENAI_LLM_AUTHORIZATION_CREDENTIALS_ID, variable: 'OPENAI_LLM_AUTHORIZATION'),
-                string(credentialsId: env.GOOGLE_TTS_SERVICE_ACCOUNT_CREDENTIALS_ID, variable: 'GOOGLE_TTS_SERVICE_ACCOUNT_JSON')
+                string(credentialsId: env.GOOGLE_TTS_SERVICE_ACCOUNT_CREDENTIALS_ID, variable: 'GOOGLE_TTS_SERVICE_ACCOUNT_JSON'),
+                usernamePassword(credentialsId: env.DB_CREDENTIALS_ID, usernameVariable: 'DB_USERNAME', passwordVariable: 'DB_PASSWORD'),
+                string(credentialsId: env.REDIS_PASSWORD_CREDENTIALS_ID, variable: 'REDIS_PASSWORD'),
+                usernamePassword(credentialsId: env.MINIO_CREDENTIALS_ID, usernameVariable: 'MINIO_ACCESS_KEY', passwordVariable: 'MINIO_SECRET_KEY'),
+                string(credentialsId: env.JWT_SECRET_CREDENTIALS_ID, variable: 'JWT_SECRET')
         ]) {
             sh """
             set +x
@@ -250,8 +258,14 @@ void dockerDeploy() {
                 -p ${hostPort}:${env.APP_CONTAINER_PORT} \\
                 -e TZ=Asia/Shanghai \\
                 -e LINGOLENS_DB_URL="jdbc:postgresql://\$INFRASTRUCTURE_HOST:5432/lingolens" \\
+                -e LINGOLENS_DB_USERNAME="\$DB_USERNAME" \\
+                -e LINGOLENS_DB_PASSWORD="\$DB_PASSWORD" \\
                 -e LINGOLENS_REDIS_HOST="\$INFRASTRUCTURE_HOST" \\
+                -e LINGOLENS_REDIS_PASSWORD="\$REDIS_PASSWORD" \\
                 -e LINGOLENS_MINIO_ENDPOINT="http://\$INFRASTRUCTURE_HOST:9000" \\
+                -e LINGOLENS_MINIO_ACCESS_KEY="\$MINIO_ACCESS_KEY" \\
+                -e LINGOLENS_MINIO_SECRET_KEY="\$MINIO_SECRET_KEY" \\
+                -e LINGOLENS_JWT_SECRET="\$JWT_SECRET" \\
                 -e LINGOLENS_MINIO_PUBLIC_URL_PREFIX="\$MINIO_PUBLIC_URL_PREFIX" \\
                 -e LINGOLENS_TTS_ENABLED=true \\
                 -e LINGOLENS_TTS_PUBLIC_BASE_URL="\$TTS_PUBLIC_BASE_URL" \\

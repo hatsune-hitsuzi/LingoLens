@@ -1,0 +1,6 @@
+# Copy to application-local.properties (git-ignored) in the directory you start the app from,
+# and fill in local values. Environment variables (LINGOLENS_*) still take precedence.
+LINGOLENS_DB_PASSWORD=
+LINGOLENS_REDIS_PASSWORD=
+LINGOLENS_MINIO_ACCESS_KEY=
+LINGOLENS_MINIO_SECRET_KEY=
