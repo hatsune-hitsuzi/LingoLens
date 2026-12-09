@@ -107,6 +107,16 @@ public interface WordAssetMapper {
                       AND regexp_replace(lower(COALESCE(payload.value ->> 'word', '')), '[^a-z0-9]+', '', 'g')
                           = regexp_replace(lower(word_key), '[^a-z0-9]+', '', 'g')
                 )
+                OR EXISTS (
+                    SELECT 1
+                    FROM jsonb_array_elements(COALESCE(NULLIF(language_payloads, ''), '[]')::jsonb) AS payload(value)
+                    WHERE payload.value ->> 'lang' IN ('en', 'zh', 'zh-CN', 'ja', 'fr', 'es', 'ar')
+                      AND (
+                          COALESCE(payload.value ->> 'word', '') = ''
+                          OR COALESCE(payload.value ->> 'explanation', '') = ''
+                          OR COALESCE(payload.value ->> 'example', '') = ''
+                      )
+                )
             )
               AND update_time < NOW() - (#{minAgeMinutes} * INTERVAL '1 minute')
             ORDER BY update_time ASC
@@ -132,6 +142,9 @@ public interface WordAssetMapper {
                     SELECT 1
                     FROM jsonb_array_elements(COALESCE(NULLIF(asset.language_payloads, ''), '[]')::jsonb) AS payload(value)
                     WHERE payload.value ->> 'lang' = required.lang
+                      AND COALESCE(payload.value ->> 'word', '') != ''
+                      AND COALESCE(payload.value ->> 'explanation', '') != ''
+                      AND COALESCE(payload.value ->> 'example', '') != ''
                 )
             )
             ORDER BY asset.id

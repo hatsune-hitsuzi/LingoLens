@@ -49,7 +49,7 @@ public class WordAssetWarmupManager {
         log.info("word asset warmup start, wordCount={}, wordKeys={}", wordKeys.size(), wordKeys);
         for (String wordKey : wordKeys) {
             for (LanguagePairDTO pair : languagePairCatalog.supportedPairs()) {
-                if (wordAssetManager.hasLanguagePayloads(
+                if (wordAssetManager.hasCompleteLanguagePayloads(
                         wordKey, pair.getSourceLanguage(), pair.getTargetLanguage())) {
                     continue;
                 }

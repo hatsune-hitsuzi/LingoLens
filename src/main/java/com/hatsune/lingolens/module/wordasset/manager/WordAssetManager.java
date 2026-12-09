@@ -135,17 +135,19 @@ public class WordAssetManager {
         return asset == null ? null : toWordInfo(asset, normalizedSourceLanguage, normalizedTargetLanguage);
     }
 
-    public boolean hasLanguagePayloads(String word, String sourceLanguage, String targetLanguage) {
+    public boolean hasCompleteLanguagePayloads(String word, String sourceLanguage, String targetLanguage) {
         WordAssetDO asset = findByWordKey(normalizeKey(word));
         return asset != null
-                && hasPayload(asset, sourceLanguage)
-                && hasPayload(asset, targetLanguage);
+                && isCleanPayload(findPayloadOrNull(asset, sourceLanguage), asset.getWordKey())
+                && isCleanPayload(findPayloadOrNull(asset, targetLanguage), asset.getWordKey());
     }
 
     public boolean hasAllConfiguredLanguagePayloads(String word) {
         WordAssetDO asset = findByWordKey(normalizeKey(word));
         return asset != null && languageCatalog.getLanguages().stream()
-                .allMatch(language -> hasPayload(asset, language.getCode()));
+                .allMatch(language -> isCleanPayload(
+                        findPayloadOrNull(asset, language.getCode()),
+                        asset.getWordKey()));
     }
 
     public LensWordInfoBO resolveWordFast(String word, String sourceLanguage, String targetLanguage) {
@@ -762,6 +764,13 @@ public class WordAssetManager {
 
     private boolean isDirtyWordInfo(LensWordInfoBO wordInfo) {
         if (wordInfo == null) {
+            return true;
+        }
+        if (!StringUtils.hasText(wordInfo.getDisplayWord())
+                || !StringUtils.hasText(wordInfo.getTranslation())
+                || !StringUtils.hasText(wordInfo.getDefinition())
+                || !StringUtils.hasText(wordInfo.getExampleSentence())
+                || !StringUtils.hasText(wordInfo.getExampleTranslation())) {
             return true;
         }
         String wordKey = wordInfo.getWord();
