@@ -6,7 +6,7 @@ import com.hatsune.lingolens.module.review.bo.ReviewCardBO;
 import com.hatsune.lingolens.module.review.bo.ReviewCardsBO;
 import com.hatsune.lingolens.module.review.dto.ReviewAnswerDTO;
 import com.hatsune.lingolens.module.review.dto.ReviewCardsRequest;
-import com.hatsune.lingolens.module.review.mapper.ReviewRecordMapper;
+import com.hatsune.lingolens.module.review.mapper.ReviewProgressMapper;
 import com.hatsune.lingolens.module.user.domain.UserPreferenceDO;
 import com.hatsune.lingolens.module.user.manager.UserPreferenceManager;
 import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
@@ -28,30 +28,30 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ReviewManager {
 
-    private final ReviewRecordMapper reviewRecordMapper;
+    private final ReviewProgressMapper reviewProgressMapper;
     private final MemoryPalaceWordMapper memoryPalaceWordMapper;
     private final UserPreferenceManager userPreferenceManager;
     private final LanguagePairCatalog languageCatalog;
 
     public int countDueToday(Long userPkId) {
-        Integer count = reviewRecordMapper.countDueToday(userPkId);
+        Integer count = reviewProgressMapper.countDueToday(userPkId);
         return count == null ? 0 : count;
     }
 
     public int countAnsweredToday(Long userPkId) {
-        Integer count = reviewRecordMapper.countAnsweredToday(userPkId);
+        Integer count = reviewProgressMapper.countAnsweredToday(userPkId);
         return count == null ? 0 : count;
     }
 
     public List<String> latestPreviewImageUrls(Long userPkId, int limit) {
         int normalizedLimit = Math.min(Math.max(limit, 1), 10);
-        return reviewRecordMapper.listLatestSourceImageUrls(userPkId, normalizedLimit);
+        return reviewProgressMapper.listLatestSourceImageUrls(userPkId, normalizedLimit);
     }
 
     public ReviewCardsBO cards(Long userPkId, ReviewCardsRequest request) {
         int pageSize = normalizePageSize(request == null ? null : request.getPageSize());
         UserPreferenceDO preference = userPreferenceManager.getPreference(userPkId);
-        List<ReviewCardBO> cards = reviewRecordMapper.listDueToday(
+        List<ReviewCardBO> cards = reviewProgressMapper.listDueToday(
                 userPkId,
                 languageCatalog.contentCode(preference.getSourceLanguage()),
                 languageCatalog.contentCode(preference.getTargetLanguage()),
@@ -81,7 +81,7 @@ public class ReviewManager {
             }
             OffsetDateTime answerTime = parseAnswerTime(answer.getAnswerTime(), now);
             int lastResult = Boolean.TRUE.equals(answer.getIsRecognized()) ? 1 : 0;
-            recordedCount += reviewRecordMapper.upsertProgress(
+            recordedCount += reviewProgressMapper.upsertProgress(
                     userPkId,
                     word.getId(),
                     word.getWordAssetId(),

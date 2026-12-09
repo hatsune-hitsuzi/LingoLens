@@ -27,6 +27,8 @@ import com.hatsune.lingolens.module.wordasset.manager.WordAssetWarmupManager;
 import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
@@ -44,6 +46,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -83,6 +86,10 @@ public class LensServiceImpl implements LensService {
     private final WordAssetWarmupManager wordAssetWarmupManager;
     private final LanguagePairCatalog languageCatalog;
 
+    @Autowired
+    @Qualifier("lensStreamExecutor")
+    private Executor lensStreamExecutor;
+
     @Override
     public LensRecognizeResponse recognize(@RequestBody String requestJson) {
         log.info("lens recognize request, requestJson={}", commonTools.maskSensitiveJson(requestJson, "imageBase64"));
@@ -111,7 +118,7 @@ public class LensServiceImpl implements LensService {
             commonTools.validateByJsr303(request);
             normalizeRecognizeRequest(request);
             validateRecognizeRequest(request);
-            CompletableFuture.runAsync(() -> streamCloudTags(request, emitter));
+            CompletableFuture.runAsync(() -> streamCloudTags(request, emitter), lensStreamExecutor);
         } catch (BizException | IllegalArgumentException e) {
             completeEmitterWithLine(emitter, "# error: " + e.getMessage());
         } catch (Exception e) {
@@ -171,7 +178,7 @@ public class LensServiceImpl implements LensService {
             normalizeRecognizeRequest(request);
             Assert.isTrue(hasImagePayload(request), "image payload must not be blank");
             sendEmitterLine(emitter, "# stream-start");
-            CompletableFuture.runAsync(() -> streamGroundingNodes(request, emitter));
+            CompletableFuture.runAsync(() -> streamGroundingNodes(request, emitter), lensStreamExecutor);
         } catch (BizException | IllegalArgumentException e) {
             completeEmitterWithLine(emitter, "# error: " + e.getMessage());
         } catch (Exception e) {

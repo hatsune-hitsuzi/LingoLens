@@ -49,10 +49,6 @@ public class LanguagePairCatalog {
         return List.copyOf(pairs);
     }
 
-    public LanguagePairDTO defaultPair() {
-        return find(defaultSource, defaultTarget).orElseGet(() -> supportedPairs().get(0));
-    }
-
     public Optional<LanguagePairDTO> find(String sourceLanguage, String targetLanguage) {
         String source = normalize(sourceLanguage);
         String target = normalize(targetLanguage);

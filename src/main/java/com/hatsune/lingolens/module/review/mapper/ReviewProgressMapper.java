@@ -1,10 +1,6 @@
 package com.hatsune.lingolens.module.review.mapper;
 
-import com.hatsune.lingolens.common.mybatis.ParamContants;
-import com.hatsune.lingolens.common.mybatis.provider.BaseInsertProvider;
 import com.hatsune.lingolens.module.review.bo.ReviewCardBO;
-import com.hatsune.lingolens.module.review.domain.ReviewRecordDO;
-import org.apache.ibatis.annotations.InsertProvider;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -18,13 +14,7 @@ import java.util.List;
  * @since 2026-05-26
  */
 @Mapper
-public interface ReviewRecordMapper {
-
-    @InsertProvider(type = BaseInsertProvider.class, method = "insert")
-    int insert(ReviewRecordDO entity);
-
-    @InsertProvider(type = BaseInsertProvider.class, method = "batchInsert")
-    int batchInsert(@Param(ParamContants.ENTITIES) List<ReviewRecordDO> entities);
+public interface ReviewProgressMapper {
 
     @Select("""
             SELECT COUNT(DISTINCT word.word_asset_id)

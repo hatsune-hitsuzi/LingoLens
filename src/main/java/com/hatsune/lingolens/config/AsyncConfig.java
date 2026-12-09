@@ -26,6 +26,22 @@ public class AsyncConfig {
         return executor;
     }
 
+    /**
+     * Lens stream endpoints block on LLM HTTP calls for up to several minutes,
+     * so they must not run on the shared ForkJoin common pool.
+     */
+    @Bean("lensStreamExecutor")
+    public Executor lensStreamExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(8);
+        executor.setMaxPoolSize(16);
+        executor.setQueueCapacity(32);
+        executor.setAllowCoreThreadTimeOut(true);
+        executor.setThreadNamePrefix("lens-stream-");
+        executor.initialize();
+        return executor;
+    }
+
     @Bean("memoryPalaceImageExecutor")
     public Executor memoryPalaceImageExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();

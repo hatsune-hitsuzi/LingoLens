@@ -92,13 +92,6 @@ public class LensManager {
         return buildRecognizedWordsFromImage(userPkId, sceneId, request);
     }
 
-    private List<LensRecognizedWordBO> buildDemoRecognizedWords(Long userPkId, Long sceneId) {
-        List<LensRecognizedWordBO> words = new ArrayList<>();
-        words.add(buildRecognizedWord(userPkId, sceneId, 1, "mug", 0.96D, 95, 320, 80, 40));
-        words.add(buildRecognizedWord(userPkId, sceneId, 2, "keyboard", 0.94D, 230, 460, 112, 46));
-        return words;
-    }
-
     private List<LensRecognizedWordBO> buildRecognizedWordsFromTags(Long userPkId,
                                                                     Long sceneId,
                                                                     List<LensDetectedTagDTO> detectedTags) {

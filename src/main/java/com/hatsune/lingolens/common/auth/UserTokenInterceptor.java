@@ -36,7 +36,7 @@ public class UserTokenInterceptor implements HandlerInterceptor {
             return true;
         }
         String token = resolveToken(request);
-        log.info("auth token check, uri={}, tokenExists={}", request.getRequestURI(), StringUtils.hasText(token));
+        log.debug("auth token check, uri={}, tokenExists={}", request.getRequestURI(), StringUtils.hasText(token));
         if (!StringUtils.hasText(token)) {
             writeAuthFail(response, "login expired, please login again");
             return false;
