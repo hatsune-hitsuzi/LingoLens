@@ -163,4 +163,32 @@ class WordAssetManagerCompletenessTest {
         }
         return payloads;
     }
+    @Test
+    void enrichWithSenseLabelsPassesThemToTheGenerator() {
+        WordAssetMapper mapper = mock(WordAssetMapper.class);
+        WordAssetGenerator generator = mock(WordAssetGenerator.class);
+        WordAssetManager manager = new WordAssetManager(
+                mapper,
+                mock(StringRedisTemplate.class),
+                mock(DistributedIdGenerator.class),
+                generator,
+                mock(PronunciationUrlBuilder.class),
+                mock(WordAssetDefaultsProperties.class),
+                sixLanguageCatalog());
+        WordAssetDO asset = WordAssetDO.builder()
+                .id(2L)
+                .wordKey("guitar-pickup")
+                .assetSource("seed")
+                .enrichmentStatus("pending")
+                .languagePayloads(payloadsWithMissingExample("ja").toJSONString())
+                .build();
+        when(mapper.selectByWordKey("guitar-pickup")).thenReturn(asset);
+        java.util.Map<String, String> labels = java.util.Map.of("zh", "拾音器", "ja", "ピックアップ");
+
+        manager.enrichMissingLanguages("guitar-pickup", labels);
+
+        verify(generator).generateLanguages("guitar-pickup", List.of("ja"), labels);
+        org.mockito.Mockito.verify(generator, org.mockito.Mockito.never())
+                .generateLanguages("guitar-pickup", List.of("ja"));
+    }
 }

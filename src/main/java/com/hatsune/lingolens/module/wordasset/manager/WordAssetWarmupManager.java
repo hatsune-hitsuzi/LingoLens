@@ -19,6 +19,7 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -42,6 +43,30 @@ public class WordAssetWarmupManager {
 
     @Async("wordAssetWarmupExecutor")
     public void warmupCoreLanguagePairs(Collection<String> words) {
+        warmup(words, Map.of());
+    }
+
+    /**
+     * Warms up words recognized in a photo. The recognized labels travel with
+     * each word so an ambiguous English key is generated in the photographed
+     * meaning (e.g. guitar pickup, not pickup truck).
+     */
+    @Async("wordAssetWarmupExecutor")
+    public void warmupGroundedWords(Map<String, Map<String, String>> senseLabelsByWord) {
+        if (senseLabelsByWord == null || senseLabelsByWord.isEmpty()) {
+            log.info("word asset warmup skipped, reason=no_words");
+            return;
+        }
+        Map<String, Map<String, String>> normalized = new java.util.HashMap<>();
+        senseLabelsByWord.forEach((word, labels) -> {
+            if (StringUtils.hasText(word) && labels != null) {
+                normalized.putIfAbsent(word.trim().toLowerCase(Locale.ROOT), labels);
+            }
+        });
+        warmup(senseLabelsByWord.keySet(), normalized);
+    }
+
+    private void warmup(Collection<String> words, Map<String, Map<String, String>> senseLabelsByWord) {
         Set<String> wordKeys = normalizeWords(words);
         if (wordKeys.isEmpty()) {
             log.info("word asset warmup skipped, reason=no_words");
@@ -53,7 +78,8 @@ public class WordAssetWarmupManager {
                 redisDistributedLock.execute(
                         RedisKeyConstant.WORD_ASSET_ENRICH_LOCK,
                         WARMUP_LOCK_TTL,
-                        () -> wordAssetManager.enrichMissingLanguages(wordKey),
+                        () -> wordAssetManager.enrichMissingLanguages(
+                                wordKey, senseLabelsByWord.getOrDefault(wordKey, Map.of())),
                         wordKey);
                 log.info("word asset warmup ok, wordKey={}", wordKey);
             } catch (BizException e) {

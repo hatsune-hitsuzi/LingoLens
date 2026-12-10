@@ -182,6 +182,17 @@ public class WordAssetGenerator {
      * a card is read; they are not separate generation assets.
      */
     public GeneratedWordAssetBO generateLanguages(String word, Collection<String> languages) {
+        return generateLanguages(word, languages, Map.of());
+    }
+
+    /**
+     * @param senseLabels labels of the recognized object keyed by language code
+     *                    (e.g. zh=拾音器, ja=ピックアップ); pins the meaning of an
+     *                    English key that has several senses. May be empty.
+     */
+    public GeneratedWordAssetBO generateLanguages(String word,
+                                                  Collection<String> languages,
+                                                  Map<String, String> senseLabels) {
         String wordKey = normalizeKey(word);
         List<LanguagePairCatalog.LanguageSpec> requestedLanguages = languageCatalog.getLanguages().stream()
                 .filter(language -> language != null && StringUtils.hasText(language.getCode()))
@@ -194,7 +205,7 @@ public class WordAssetGenerator {
         try {
             JSONObject generated = llmClient.completeJson(
                     multilingualWordSystemPrompt(requestedLanguages),
-                    multilingualWordUserPrompt(wordKey, requestedLanguages)
+                    multilingualWordUserPrompt(wordKey, requestedLanguages, senseLabels)
             );
             if (generated == null || generated.isEmpty()) {
                 return null;
@@ -450,9 +461,10 @@ public class WordAssetGenerator {
                 .toList(), languageCatalog.lexicographyRules());
     }
 
-    private String multilingualWordUserPrompt(String wordKey,
-                                               List<LanguagePairCatalog.LanguageSpec> requestedLanguages) {
-        return """
+    String multilingualWordUserPrompt(String wordKey,
+                                      List<LanguagePairCatalog.LanguageSpec> requestedLanguages,
+                                      Map<String, String> senseLabels) {
+        String prompt = """
                 Canonical English word key: %s
                 Return only the requested language payloads in one JSON object.
                 Required language keys: %s.
@@ -460,6 +472,31 @@ public class WordAssetGenerator {
                 """.formatted(wordKey, requestedLanguages.stream()
                 .map(language -> "item_" + languageCatalog.contentCode(language.getCode()))
                 .toList());
+        String senses = senseLabelsLine(senseLabels);
+        if (senses.isEmpty()) {
+            return prompt;
+        }
+        return prompt + """
+                The word names a physical object recognized in a photo, labelled: %s.
+                Use exactly that meaning in every language (word, explanation and example),
+                even if the English key more commonly means something else.
+                """.formatted(senses);
+    }
+
+    private static String senseLabelsLine(Map<String, String> senseLabels) {
+        if (senseLabels == null || senseLabels.isEmpty()) {
+            return "";
+        }
+        StringBuilder line = new StringBuilder();
+        new java.util.TreeMap<>(senseLabels).forEach((language, label) -> {
+            if (StringUtils.hasText(language) && StringUtils.hasText(label)) {
+                if (!line.isEmpty()) {
+                    line.append(", ");
+                }
+                line.append(language.trim()).append("=\"").append(label.trim()).append('"');
+            }
+        });
+        return line.toString();
     }
 
     private String toDisplayWord(String word) {

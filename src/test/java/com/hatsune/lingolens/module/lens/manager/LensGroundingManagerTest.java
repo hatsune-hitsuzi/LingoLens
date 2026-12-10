@@ -232,4 +232,19 @@ class LensGroundingManagerTest {
         assertEquals(List.of(71.2D, 60.7D), node.getPolygon().get(2));
         assertTrue(node.getY() < 57D, "anchor must stay on the circled tissue, was " + node.getY());
     }
+    @Test
+    void groundingAndFocusPromptsAskForUnambiguousEnglishKeys() {
+        LensGroundingManager manager = new LensGroundingManager(
+                mock(LingoLensLlmClient.class), mock(GroundingPhoneticService.class), new LanguagePairCatalog());
+
+        for (String prompt : List.of(
+                manager.groundingSystemPrompt(false),
+                manager.groundingSystemPrompt(true),
+                manager.focusSystemPrompt())) {
+            assertTrue(prompt.contains("generated\n                  later WITHOUT the image")
+                    || prompt.contains("later WITHOUT the image"), "missing dictionary-key rule");
+            assertTrue(prompt.contains("\"guitar pickup\""));
+            assertTrue(prompt.contains("\"computer mouse\""));
+        }
+    }
 }

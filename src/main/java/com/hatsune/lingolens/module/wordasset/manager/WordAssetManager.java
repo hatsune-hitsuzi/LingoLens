@@ -25,6 +25,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Projects one conceptual word row into one requested language payload.
@@ -153,6 +154,14 @@ public class WordAssetManager {
      * payloads in one LLM call, and never regenerates complete languages.
      */
     public boolean enrichMissingLanguages(String word) {
+        return enrichMissingLanguages(word, Map.of());
+    }
+
+    /**
+     * Same as {@link #enrichMissingLanguages(String)}, with the recognized
+     * object's labels to pin the meaning when a new payload is generated.
+     */
+    public boolean enrichMissingLanguages(String word, Map<String, String> senseLabels) {
         String wordKey = normalizeKey(word);
         WordAssetDO asset = findByWordKey(wordKey);
         List<String> missingLanguages = missingLanguageCodes(asset);
@@ -160,7 +169,9 @@ public class WordAssetManager {
             return true;
         }
 
-        GeneratedWordAssetBO generated = wordAssetGenerator.generateLanguages(wordKey, missingLanguages);
+        GeneratedWordAssetBO generated = senseLabels == null || senseLabels.isEmpty()
+                ? wordAssetGenerator.generateLanguages(wordKey, missingLanguages)
+                : wordAssetGenerator.generateLanguages(wordKey, missingLanguages, senseLabels);
         if (generated == null) {
             if (asset != null) {
                 markAssetEnrichmentStatus(asset, ENRICHMENT_STATUS_FAILED);

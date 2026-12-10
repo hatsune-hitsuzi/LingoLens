@@ -44,8 +44,10 @@ import java.io.ByteArrayInputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -255,18 +257,20 @@ public class LensServiceImpl implements LensService {
                 log.info("lens grounding word asset warmup skipped, reason=no_nodes");
                 return;
             }
-            List<String> wordKeys = nodes.stream()
-                    .map(LensGroundingNodeDTO::getId)
-                    .filter(StringUtils::hasText)
-                    .distinct()
-                    .toList();
-            if (wordKeys.isEmpty()) {
+            Map<String, Map<String, String>> senseLabelsByWord = new LinkedHashMap<>();
+            for (LensGroundingNodeDTO node : nodes) {
+                if (StringUtils.hasText(node.getId())) {
+                    senseLabelsByWord.putIfAbsent(node.getId(),
+                            node.getLabels() == null ? Map.of() : node.getLabels());
+                }
+            }
+            if (senseLabelsByWord.isEmpty()) {
                 log.info("lens grounding word asset warmup skipped, reason=no_word_keys");
                 return;
             }
             log.info("lens grounding word asset warmup fire-and-forget submit, count={}, wordKeys={}",
-                    wordKeys.size(), wordKeys);
-            wordAssetWarmupManager.warmupCoreLanguagePairs(wordKeys);
+                    senseLabelsByWord.size(), senseLabelsByWord.keySet());
+            wordAssetWarmupManager.warmupGroundedWords(senseLabelsByWord);
         } catch (Exception e) {
             log.warn("lens grounding word asset warmup submit failed, response is not blocked", e);
         }

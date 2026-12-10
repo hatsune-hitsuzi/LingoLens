@@ -417,7 +417,7 @@ public class LensGroundingManager {
         return languageCatalog.contentCode(language);
     }
 
-    private String groundingSystemPrompt(boolean stream) {
+    String groundingSystemPrompt(boolean stream) {
         String formatRules = stream
                 ? "One JSON object per line. No wrapper object or JSON array."
                 : "Output one compact JSON object per line. The first character must be '{'.";
@@ -470,6 +470,13 @@ public class LensGroundingManager {
                 - If unsure about the specific kind, fall back to the basic-level name.
                   A correct general word is better than a wrong specific one.
                 - Apply the same specificity level to every configured language label.
+                - labels.en is also the key of a shared dictionary entry that is generated
+                  later WITHOUT the image. If the basic English word has another, more common,
+                  unrelated meaning, use the standard unambiguous English compound instead:
+                  "guitar pickup" (plain "pickup" usually means a truck), "computer mouse"
+                  (plain "mouse" is the animal), "water pitcher". Do not add qualifiers to
+                  words that are already unambiguous (cup, keyboard, crab). Other languages
+                  keep their natural everyday word.
 
                 Output schema for each object:
                 {"box_2d":[200,100,480,380],%s}
@@ -492,7 +499,7 @@ public class LensGroundingManager {
                 formatRules);
     }
 
-    private String focusSystemPrompt() {
+    String focusSystemPrompt() {
         return """
                 You are a strict structured multimodal grounding gateway.
                 The user circled one object with a red outline because a normal scan did not
@@ -508,6 +515,13 @@ public class LensGroundingManager {
                 - If unsure about the specific kind, use the everyday basic-level name.
                   A correct general word is better than a wrong specific one.
                 - Apply the same specificity level to every configured language label.
+                - labels.en is also the key of a shared dictionary entry that is generated
+                  later WITHOUT the image. If the basic English word has another, more common,
+                  unrelated meaning, use the standard unambiguous English compound instead:
+                  "guitar pickup" (plain "pickup" usually means a truck), "computer mouse"
+                  (plain "mouse" is the animal), "water pitcher". Do not add qualifiers to
+                  words that are already unambiguous (cup, keyboard, crab). Other languages
+                  keep their natural everyday word.
 
                 Output schema:
                 {"box_2d":[200,100,480,380],%s}
