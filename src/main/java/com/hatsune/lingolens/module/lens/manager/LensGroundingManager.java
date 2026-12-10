@@ -376,6 +376,24 @@ public class LensGroundingManager {
                 - Quality over quantity: return fewer than 6 objects when fewer valid objects exist. Never pad the
                   result with background noise, uncertain guesses, body parts, or object fragments.
 
+                Naming specificity rules:
+                - Name each object at the everyday basic level a native speaker would say first
+                  (crab, chopsticks, dog, cup, chair), not a broader category (animal, utensil)
+                  and not a narrower subtype by default.
+                - Use a more specific name ONLY when ALL of these hold:
+                  1. The object is an animal, plant, specific dish or drink, or famous landmark.
+                  2. It is the main focal subject of the frame.
+                  3. The specific kind is clearly identifiable from visible features, not guessed.
+                  4. That specific name is itself common everyday vocabulary
+                     (e.g. Japanese spider crab, shiba inu, sunflower, ramen, Tokyo Tower).
+                - Never subdivide by origin, country or cultural style, brand, model, material,
+                  or color: output "chopsticks", not "Japanese chopsticks"; "sneakers", not a brand.
+                - Everyday tools, tableware, stationery, furniture, electronics, and clothing
+                  always use the basic-level name.
+                - If unsure about the specific kind, fall back to the basic-level name.
+                  A correct general word is better than a wrong specific one.
+                - Apply the same specificity level to every configured language label.
+
                 Output schema for each object:
                 {"box_2d":[200,100,480,380],%s}
 
