@@ -51,10 +51,9 @@ public class WordAssetWarmupManager {
         for (String wordKey : wordKeys) {
             try {
                 redisDistributedLock.execute(
-                        RedisKeyConstant.WORD_ASSET_RESOLVE_LOCK,
+                        RedisKeyConstant.WORD_ASSET_ENRICH_LOCK,
                         WARMUP_LOCK_TTL,
                         () -> wordAssetManager.enrichMissingLanguages(wordKey),
-                        "missing-languages",
                         wordKey);
                 log.info("word asset warmup ok, wordKey={}", wordKey);
             } catch (BizException e) {
