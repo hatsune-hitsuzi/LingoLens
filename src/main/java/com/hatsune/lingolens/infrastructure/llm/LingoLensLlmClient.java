@@ -268,6 +268,38 @@ public class LingoLensLlmClient {
         }
     }
 
+    /**
+     * Grounding request with several images sent together, for example an
+     * annotated full frame plus a zoomed crop. Gemini receives every image in
+     * order; other providers only support one image and receive the first.
+     */
+    public void completeGroundingJsonLineStream(String systemPrompt,
+                                                String userPrompt,
+                                                List<String> imageReferences,
+                                                Consumer<String> onLine) {
+        List<String> references = imageReferences == null
+                ? List.of()
+                : imageReferences.stream().filter(StringUtils::hasText).toList();
+        if (references.size() <= 1 || !properties.geminiGrounding() || !properties.groundingAvailable()) {
+            completeGroundingJsonLineStream(
+                    systemPrompt,
+                    userPrompt,
+                    references.isEmpty() ? null : references.get(0),
+                    onLine);
+            return;
+        }
+        if (onLine == null) {
+            return;
+        }
+        JSONArray items = parseGroundingContent(completeGeminiGrounding(systemPrompt, userPrompt, references));
+        for (int index = 0; index < items.size(); index++) {
+            JSONObject item = items.getJSONObject(index);
+            if (item != null) {
+                onLine.accept(item.toJSONString());
+            }
+        }
+    }
+
     private void emitGeminiGroundingLines(String systemPrompt,
                                           String userPrompt,
                                           String imageUrl,
@@ -294,8 +326,16 @@ public class LingoLensLlmClient {
     }
 
     private String completeGeminiGrounding(String systemPrompt, String userPrompt, String imageUrl) {
+        return completeGeminiGrounding(systemPrompt, userPrompt, java.util.Collections.singletonList(imageUrl));
+    }
+
+    private String completeGeminiGrounding(String systemPrompt, String userPrompt, List<String> imageReferences) {
         try {
-            GeminiImage image = loadGeminiImage(imageUrl);
+            List<GeminiImage> images = new java.util.ArrayList<>();
+            for (String imageReference : imageReferences) {
+                images.add(loadGeminiImage(imageReference));
+            }
+            int imageBytes = images.stream().mapToInt(GeminiImage::byteLength).sum();
             LinkedHashSet<String> models = new LinkedHashSet<>();
             models.add(normalizeGeminiModel(properties.groundingModel()));
             models.add(normalizeGeminiModel(properties.getGroundingFallbackModel()));
@@ -303,13 +343,14 @@ public class LingoLensLlmClient {
                 if (!StringUtils.hasText(model)) {
                     continue;
                 }
-                JSONObject request = buildGeminiRequest(systemPrompt, userPrompt, image);
+                JSONObject request = buildGeminiRequest(systemPrompt, userPrompt, images);
                 String endpoint = geminiEndpoint(model);
                 Instant start = Instant.now();
-                log.info("gemini grounding request start, model={}, endpoint={}, imageBytes={}, maxTokens={}, temperature={}",
+                log.info("gemini grounding request start, model={}, endpoint={}, imageCount={}, imageBytes={}, maxTokens={}, temperature={}",
                         model,
                         endpoint,
-                        image.byteLength(),
+                        images.size(),
+                        imageBytes,
                         properties.groundingMaxTokens(),
                         properties.groundingTemperature());
                 HttpRequest httpRequest = HttpRequest.newBuilder()
@@ -337,13 +378,15 @@ public class LingoLensLlmClient {
         return "";
     }
 
-    private JSONObject buildGeminiRequest(String systemPrompt, String userPrompt, GeminiImage image) {
+    private JSONObject buildGeminiRequest(String systemPrompt, String userPrompt, List<GeminiImage> images) {
         JSONArray parts = new JSONArray();
         parts.add(Map.of("text", systemPrompt + "\n\n" + userPrompt));
-        if (image != null && StringUtils.hasText(image.base64())) {
-            parts.add(Map.of("inline_data", Map.of(
-                    "mime_type", image.mimeType(),
-                    "data", image.base64())));
+        for (GeminiImage image : images) {
+            if (image != null && StringUtils.hasText(image.base64())) {
+                parts.add(Map.of("inline_data", Map.of(
+                        "mime_type", image.mimeType(),
+                        "data", image.base64())));
+            }
         }
         JSONObject generationConfig = new JSONObject();
         generationConfig.put("temperature", properties.groundingTemperature());

@@ -40,4 +40,12 @@ public class LensRecognizeRequest {
     @Valid
     @Size(max = 16)
     private List<LensDetectedTagDTO> detectedTags;
+
+    /**
+     * Optional user-circled area as [ymin,xmin,ymax,xmax], normalized 0-1000
+     * relative to the image. When present, grounding identifies only the one
+     * object inside this area. Requires imageBase64.
+     */
+    @Size(min = 4, max = 4)
+    private List<Integer> focusRegion;
 }

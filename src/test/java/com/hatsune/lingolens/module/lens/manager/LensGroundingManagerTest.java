@@ -152,4 +152,57 @@ class LensGroundingManagerTest {
         assertTrue(prompt.contains("For non-food containers"));
         assertTrue(prompt.contains("Quality over quantity"));
     }
+    @Test
+    void recognizeFocusStreamKeepsModelBoxInsideRegionAndEmitsOnlyOneNode() {
+        LingoLensLlmClient llmClient = mock(LingoLensLlmClient.class);
+        GroundingPhoneticService phoneticService = mock(GroundingPhoneticService.class);
+        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService, new LanguagePairCatalog());
+        when(phoneticService.enrich(anyMap(), anyMap())).thenReturn(Map.of());
+        List<List<String>> sentImages = new java.util.ArrayList<>();
+        doAnswer(invocation -> {
+            sentImages.add(invocation.getArgument(2));
+            Consumer<String> onLine = invocation.getArgument(3);
+            onLine.accept("{\"box_2d\":[420,420,580,580],\"labels\":{\"en\":\"japanese spider crab\"}}");
+            onLine.accept("{\"box_2d\":[0,0,100,100],\"labels\":{\"en\":\"rock\"}}");
+            return null;
+        }).when(llmClient).completeGroundingJsonLineStream(anyString(), anyString(),
+                org.mockito.ArgumentMatchers.<List<String>>any(), org.mockito.ArgumentMatchers.any());
+        List<LensGroundingNodeDTO> emitted = new java.util.ArrayList<>();
+        FocusImageComposer.FocusRegion region = FocusImageComposer.FocusRegion.of(List.of(400, 400, 600, 600));
+
+        manager.recognizeFocusStream(
+                new FocusImageComposer.FocusImages("data:annotated", "data:crop"),
+                region, "zh", "en", 1000, 1000, emitted::add);
+
+        assertEquals(List.of(List.of("data:annotated", "data:crop")), sentImages);
+        assertEquals(1, emitted.size());
+        assertEquals("japanese-spider-crab", emitted.get(0).getId());
+        assertEquals(List.of(42D, 42D), emitted.get(0).getPolygon().get(0));
+    }
+
+    @Test
+    void recognizeFocusStreamReplacesBoxOutsideRegionWithCircledArea() {
+        LingoLensLlmClient llmClient = mock(LingoLensLlmClient.class);
+        GroundingPhoneticService phoneticService = mock(GroundingPhoneticService.class);
+        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService, new LanguagePairCatalog());
+        when(phoneticService.enrich(anyMap(), anyMap())).thenReturn(Map.of());
+        doAnswer(invocation -> {
+            Consumer<String> onLine = invocation.getArgument(3);
+            onLine.accept("{\"box_2d\":[0,0,100,100],\"labels\":{\"en\":\"crab\"}}");
+            return null;
+        }).when(llmClient).completeGroundingJsonLineStream(anyString(), anyString(),
+                org.mockito.ArgumentMatchers.<List<String>>any(), org.mockito.ArgumentMatchers.any());
+        List<LensGroundingNodeDTO> emitted = new java.util.ArrayList<>();
+        FocusImageComposer.FocusRegion region = FocusImageComposer.FocusRegion.of(List.of(300, 500, 700, 900));
+
+        manager.recognizeFocusStream(
+                new FocusImageComposer.FocusImages("data:annotated", "data:crop"),
+                region, "zh", "en", 1000, 1000, emitted::add);
+
+        LensGroundingNodeDTO node = emitted.get(0);
+        assertEquals(List.of(50D, 30D), node.getPolygon().get(0));
+        assertEquals(List.of(90D, 70D), node.getPolygon().get(2));
+        assertEquals(70D, node.getX(), 0.001D);
+        assertEquals(50D, node.getY(), 0.001D);
+    }
 }

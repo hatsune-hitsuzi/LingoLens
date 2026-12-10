@@ -20,6 +20,7 @@ import com.hatsune.lingolens.module.lens.dto.LensRecognizedWordDTO;
 import com.hatsune.lingolens.module.lens.dto.LensWordDetailRequest;
 import com.hatsune.lingolens.module.lens.dto.LensWordDetailResponse;
 import com.hatsune.lingolens.module.lens.dto.LensWordInfoDTO;
+import com.hatsune.lingolens.module.lens.manager.FocusImageComposer;
 import com.hatsune.lingolens.module.lens.manager.LensGroundingManager;
 import com.hatsune.lingolens.module.lens.manager.LensManager;
 import com.hatsune.lingolens.module.lens.service.LensService;
@@ -48,6 +49,7 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * @author hatsune_hitsuzi
@@ -80,6 +82,7 @@ public class LensServiceImpl implements LensService {
 
     private final LensManager lensManager;
     private final LensGroundingManager lensGroundingManager;
+    private final FocusImageComposer focusImageComposer;
     private final LingoLensLlmClient llmClient;
     private final CommonTools commonTools;
     private final RedisDistributedLock redisDistributedLock;
@@ -177,6 +180,11 @@ public class LensServiceImpl implements LensService {
             commonTools.validateByJsr303(request);
             normalizeRecognizeRequest(request);
             Assert.isTrue(hasImagePayload(request), "image payload must not be blank");
+            Assert.isTrue(request.getFocusRegion() == null
+                            || FocusImageComposer.FocusRegion.of(request.getFocusRegion()) != null,
+                    "focus region is invalid");
+            Assert.isTrue(request.getFocusRegion() == null || StringUtils.hasText(request.getImageBase64()),
+                    "focus region requires imageBase64");
             sendEmitterLine(emitter, "# stream-start");
             CompletableFuture.runAsync(() -> streamGroundingNodes(request, emitter), lensStreamExecutor);
         } catch (BizException | IllegalArgumentException e) {
@@ -299,24 +307,41 @@ public class LensServiceImpl implements LensService {
         emitter.onError(error -> emitterOpen.set(false));
         try {
             ImageDimensions dimensions = imageDimensions(request);
-            lensGroundingManager.recognizeStream(
-                    imageReference(request),
-                    request.getSourceLanguage(),
-                    request.getTargetLanguage(),
-                    dimensions.width(),
-                    dimensions.height(),
-                    node -> {
-                        if (!emitterOpen.get()) {
-                            return;
-                        }
-                        try {
-                            emittedNodes.add(node);
-                            emitter.send(com.alibaba.fastjson2.JSON.toJSONString(node) + "\n", MediaType.TEXT_PLAIN);
-                        } catch (Exception sendError) {
-                            emitterOpen.set(false);
-                            log.debug("lens grounding stream send skipped, emitterClosed=true");
-                        }
-                    });
+            Consumer<LensGroundingNodeDTO> sendNode = node -> {
+                if (!emitterOpen.get()) {
+                    return;
+                }
+                try {
+                    emittedNodes.add(node);
+                    emitter.send(com.alibaba.fastjson2.JSON.toJSONString(node) + "\n", MediaType.TEXT_PLAIN);
+                } catch (Exception sendError) {
+                    emitterOpen.set(false);
+                    log.debug("lens grounding stream send skipped, emitterClosed=true");
+                }
+            };
+            FocusImageComposer.FocusRegion focusRegion = FocusImageComposer.FocusRegion.of(request.getFocusRegion());
+            FocusImageComposer.FocusImages focusImages = focusRegion == null
+                    ? null
+                    : focusImageComposer.compose(
+                            Base64.getDecoder().decode(request.getImageBase64()), focusRegion);
+            if (focusImages != null) {
+                lensGroundingManager.recognizeFocusStream(
+                        focusImages,
+                        focusRegion,
+                        request.getSourceLanguage(),
+                        request.getTargetLanguage(),
+                        dimensions.width(),
+                        dimensions.height(),
+                        sendNode);
+            } else {
+                lensGroundingManager.recognizeStream(
+                        imageReference(request),
+                        request.getSourceLanguage(),
+                        request.getTargetLanguage(),
+                        dimensions.width(),
+                        dimensions.height(),
+                        sendNode);
+            }
             scheduleGroundedWordAssetWarmup(emittedNodes);
             if (emitterOpen.get()) {
                 emitter.complete();

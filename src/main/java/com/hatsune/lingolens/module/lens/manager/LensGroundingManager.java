@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 @Slf4j
@@ -101,6 +102,80 @@ public class LensGroundingManager {
             onNode.accept(node);
         });
         log.info("lens grounding llm stream recognize finished, emittedCount={}, ids={}", emitted.size(), emitted);
+    }
+
+    /**
+     * Recognizes the single object the user circled. The model receives the
+     * full frame with a red outline plus a zoomed crop of the circled area,
+     * and must return box_2d relative to the full frame. When the returned
+     * box is not inside the circled area, the circled area itself is used so
+     * the result always points at what the user marked.
+     */
+    public void recognizeFocusStream(FocusImageComposer.FocusImages images,
+                                     FocusImageComposer.FocusRegion region,
+                                     String sourceLanguage,
+                                     String targetLanguage,
+                                     Integer imageWidth,
+                                     Integer imageHeight,
+                                     Consumer<LensGroundingNodeDTO> onNode) {
+        log.info("lens grounding focus recognize start, sourceLanguage={}, targetLanguage={}, region={}",
+                sourceLanguage, targetLanguage, region);
+        String userPrompt = """
+                Image 1 is the full camera frame. The user drew a red outline on it around
+                the object they want identified. Image 2 is a zoomed crop of that outlined area.
+                Identify the ONE main object inside the red outline.
+                box_2d must be [ymin,xmin,ymax,xmax] normalized 0 to 1000 relative to IMAGE 1.
+                Output all configured labels and phonetics; do not output an id.
+
+                REMINDER:
+                Exactly one JSON object. No prose. No markdown. No JSON array.
+                The first output character must be '{'.
+                """;
+        AtomicBoolean emitted = new AtomicBoolean(false);
+        llmClient.completeGroundingJsonLineStream(
+                focusSystemPrompt(),
+                userPrompt,
+                List.of(images.annotatedDataUrl(), images.cropDataUrl()),
+                line -> {
+                    if (emitted.get()) {
+                        return;
+                    }
+                    JSONObject item = parseLineObject(line);
+                    if (item == null) {
+                        return;
+                    }
+                    constrainToFocusRegion(item, region);
+                    LensGroundingNodeDTO node = normalizeNode(
+                            item, sourceLanguage, targetLanguage, imageWidth, imageHeight);
+                    if (node != null && emitted.compareAndSet(false, true)) {
+                        onNode.accept(node);
+                    }
+                });
+        log.info("lens grounding focus recognize finished, emitted={}", emitted.get());
+    }
+
+    /**
+     * Replaces the model's box with the circled area when the box center falls
+     * outside it, so "circled A, labelled B somewhere else" cannot happen.
+     */
+    private void constrainToFocusRegion(JSONObject item, FocusImageComposer.FocusRegion region) {
+        JSONArray box = item.get("box_2d") instanceof JSONArray array ? array : null;
+        boolean inside = false;
+        if (box != null && box.size() >= 4) {
+            Double ymin = box.getDouble(0);
+            Double xmin = box.getDouble(1);
+            Double ymax = box.getDouble(2);
+            Double xmax = box.getDouble(3);
+            if (ymin != null && xmin != null && ymax != null && xmax != null) {
+                inside = region.containsPoint((xmin + xmax) / 2D, (ymin + ymax) / 2D, 0.15D);
+            }
+        }
+        if (!inside) {
+            item.put("box_2d", JSONArray.of(region.toBox2d().toArray()));
+            item.remove("polygon");
+            item.remove("x");
+            item.remove("y");
+        }
     }
 
     private JSONObject parseLineObject(String line) {
@@ -413,6 +488,44 @@ public class LensGroundingManager {
                 languageCatalog.groundingSchemaFields(),
                 languageCatalog.groundingRules(),
                 formatRules);
+    }
+
+    private String focusSystemPrompt() {
+        return """
+                You are a strict structured multimodal grounding gateway.
+                The user circled one object with a red outline because a normal scan did not
+                give them the word they wanted. Identify exactly ONE object: the main physical
+                object inside the red outline. Ignore everything outside the outline.
+
+                Naming rules for this circled object:
+                - The user explicitly asked about this object, so name the specific kind when
+                  it is clearly identifiable from visible features and that name is common
+                  vocabulary (e.g. Japanese spider crab, shiba inu, sunflower, ramen).
+                - Never subdivide by origin, country or cultural style, brand, model, material,
+                  or color: output "chopsticks", not "Japanese chopsticks".
+                - If unsure about the specific kind, use the everyday basic-level name.
+                  A correct general word is better than a wrong specific one.
+                - Apply the same specificity level to every configured language label.
+
+                Output schema:
+                {"box_2d":[200,100,480,380],%s}
+
+                Coordinate rules:
+                - box_2d is [ymin,xmin,ymax,xmax] using normalized integers from 0 to 1000,
+                  relative to the FIRST image (the full frame with the red outline).
+                - The box must tightly cover the visible object body, not the red outline.
+
+                Label rules:
+                - Do NOT output an id.
+                - labels.en is the lowercase stable English identifier.
+                %s
+
+                Format rules:
+                - Exactly one compact JSON object. No wrapper object or JSON array.
+                - No prose, explanations, markdown, comments, or chain-of-thought.
+                """.formatted(
+                languageCatalog.groundingSchemaFields(),
+                languageCatalog.groundingRules());
     }
 
     private record AnchorPoint(double x, double y) {
