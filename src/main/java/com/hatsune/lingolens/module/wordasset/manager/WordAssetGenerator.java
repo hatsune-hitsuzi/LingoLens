@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -175,15 +176,39 @@ public class WordAssetGenerator {
         return fallbackWord(wordKey, sourceLanguage, targetLanguage);
     }
 
-    public LensWordInfoBO generateEnriched(String word, String sourceLanguage, String targetLanguage) {
+    /**
+     * Generates direction-independent lexical payloads for only the requested
+     * missing languages in one request. Language pairs are assembled only when
+     * a card is read; they are not separate generation assets.
+     */
+    public GeneratedWordAssetBO generateLanguages(String word, Collection<String> languages) {
         String wordKey = normalizeKey(word);
-        if (llmClient.available()) {
-            LensWordInfoBO llmWord = generateByLlm(wordKey, sourceLanguage, targetLanguage);
-            if (llmWord != null) {
-                return llmWord;
-            }
+        List<LanguagePairCatalog.LanguageSpec> requestedLanguages = languageCatalog.getLanguages().stream()
+                .filter(language -> language != null && StringUtils.hasText(language.getCode()))
+                .filter(language -> languages != null && languages.stream()
+                        .anyMatch(requested -> languageCatalog.normalize(requested).equals(language.getCode())))
+                .toList();
+        if (!llmClient.available() || requestedLanguages.isEmpty()) {
+            return null;
         }
-        return null;
+        try {
+            JSONObject generated = llmClient.completeJson(
+                    multilingualWordSystemPrompt(requestedLanguages),
+                    multilingualWordUserPrompt(wordKey, requestedLanguages)
+            );
+            if (generated == null || generated.isEmpty()) {
+                return null;
+            }
+            GeneratedWordAssetBO result = toGeneratedAsset(generated);
+            if (result == null || result.getPayloads() == null || result.getPayloads().isEmpty()) {
+                return null;
+            }
+            result.setWordKey(wordKey);
+            return result;
+        } catch (Exception e) {
+            log.warn("word asset multilingual generation failed, wordKey={}", wordKey, e);
+            return null;
+        }
     }
 
     public GeneratedWordAssetBO generateFromImage(String imageUrl) {
@@ -401,6 +426,40 @@ public class WordAssetGenerator {
 
     private String contentLanguage(String language) {
         return languageCatalog.contentCode(language);
+    }
+
+    private String multilingualWordSystemPrompt(List<LanguagePairCatalog.LanguageSpec> requestedLanguages) {
+        return """
+                You are a multilingual lexicographer for a language-learning application.
+                Return one raw JSON object only. Generate one independent lexical payload for
+                every requested language. A payload belongs to one language and must not depend
+                on a source/target direction.
+
+                For every configured language key, return:
+                word, phonetic, pos, explanation, example.
+                The explanation and example must be written in that payload's own language.
+                Use one natural, short, object-scene-oriented example per language.
+                Requested language keys: %s.
+
+                Language-specific rules:
+                %s
+                No translations between language pairs. No markdown, prose, comments, or chain-of-thought.
+                """.formatted(requestedLanguages.stream()
+                .map(language -> "item_" + languageCatalog.contentCode(language.getCode())
+                        + "=" + language.getName())
+                .toList(), languageCatalog.lexicographyRules());
+    }
+
+    private String multilingualWordUserPrompt(String wordKey,
+                                               List<LanguagePairCatalog.LanguageSpec> requestedLanguages) {
+        return """
+                Canonical English word key: %s
+                Return only the requested language payloads in one JSON object.
+                Required language keys: %s.
+                Keep each payload concise and suitable for a mobile vocabulary card.
+                """.formatted(wordKey, requestedLanguages.stream()
+                .map(language -> "item_" + languageCatalog.contentCode(language.getCode()))
+                .toList());
     }
 
     private String toDisplayWord(String word) {

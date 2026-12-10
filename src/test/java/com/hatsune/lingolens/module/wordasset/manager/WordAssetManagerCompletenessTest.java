@@ -5,6 +5,7 @@ import com.alibaba.fastjson2.JSONObject;
 import com.hatsune.lingolens.config.WordAssetDefaultsProperties;
 import com.hatsune.lingolens.infrastructure.id.DistributedIdGenerator;
 import com.hatsune.lingolens.module.user.support.LanguagePairCatalog;
+import com.hatsune.lingolens.module.wordasset.bo.GeneratedWordAssetBO;
 import com.hatsune.lingolens.module.wordasset.domain.WordAssetDO;
 import com.hatsune.lingolens.module.wordasset.mapper.WordAssetMapper;
 import com.hatsune.lingolens.module.wordasset.support.PronunciationUrlBuilder;
@@ -16,6 +17,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class WordAssetManagerCompletenessTest {
@@ -91,5 +93,74 @@ class WordAssetManagerCompletenessTest {
             asset.setLanguagePayloads(payloads.toJSONString());
             assertFalse(manager.hasAllConfiguredLanguagePayloads(wordKey), missingExampleLanguage);
         }
+    }
+
+    @Test
+    void enrichmentRequestsOnlyMissingLanguagesOnce() {
+        WordAssetMapper mapper = mock(WordAssetMapper.class);
+        WordAssetGenerator generator = mock(WordAssetGenerator.class);
+        LanguagePairCatalog catalog = sixLanguageCatalog();
+        WordAssetManager manager = new WordAssetManager(
+                mapper,
+                mock(StringRedisTemplate.class),
+                mock(DistributedIdGenerator.class),
+                generator,
+                mock(PronunciationUrlBuilder.class),
+                mock(WordAssetDefaultsProperties.class),
+                catalog);
+        WordAssetDO asset = WordAssetDO.builder()
+                .id(1L)
+                .wordKey("map")
+                .assetSource("seed")
+                .enrichmentStatus("pending")
+                .languagePayloads(payloadsWithMissingExample("ja").toJSONString())
+                .build();
+        when(mapper.selectByWordKey("map")).thenReturn(asset);
+        when(generator.generateLanguages("map", List.of("ja"))).thenReturn(GeneratedWordAssetBO.builder()
+                .wordKey("map")
+                .canonicalWord("map")
+                .payloads(List.of(GeneratedWordAssetBO.LanguagePayload.builder()
+                        .lang("ja")
+                        .word("地図")
+                        .phonetic("ちず (chizu)")
+                        .pos("名詞")
+                        .explanation("地域を図で表したもの。")
+                        .example("机の上に地図があります。")
+                        .build()))
+                .build());
+
+        assertTrue(manager.enrichMissingLanguages("map"));
+
+        verify(generator).generateLanguages("map", List.of("ja"));
+        assertTrue(manager.hasAllConfiguredLanguagePayloads("map"));
+    }
+
+    private static LanguagePairCatalog sixLanguageCatalog() {
+        List<String> languages = List.of("en", "zh-CN", "ja", "fr", "es", "ar-EG");
+        LanguagePairCatalog catalog = new LanguagePairCatalog();
+        catalog.setLanguages(languages.stream().map(language -> {
+            LanguagePairCatalog.LanguageSpec spec = new LanguagePairCatalog.LanguageSpec();
+            spec.setCode(language);
+            spec.setContentCode(switch (language) {
+                case "zh-CN" -> "zh";
+                case "ar-EG" -> "ar";
+                default -> language;
+            });
+            return spec;
+        }).toList());
+        return catalog;
+    }
+
+    private static JSONArray payloadsWithMissingExample(String missingLanguage) {
+        JSONArray payloads = new JSONArray();
+        for (String language : List.of("en", "zh", "ja", "fr", "es", "ar")) {
+            JSONObject payload = new JSONObject();
+            payload.put("lang", language);
+            payload.put("word", "word-" + language);
+            payload.put("explanation", "definition-" + language);
+            payload.put("example", language.equals(missingLanguage) ? "" : "example-" + language);
+            payloads.add(payload);
+        }
+        return payloads;
     }
 }

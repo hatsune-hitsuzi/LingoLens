@@ -22,6 +22,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -144,10 +145,41 @@ public class WordAssetManager {
 
     public boolean hasAllConfiguredLanguagePayloads(String word) {
         WordAssetDO asset = findByWordKey(normalizeKey(word));
-        return asset != null && languageCatalog.getLanguages().stream()
-                .allMatch(language -> isCleanPayload(
-                        findPayloadOrNull(asset, language.getCode()),
-                        asset.getWordKey()));
+        return hasAllConfiguredLanguagePayloads(asset);
+    }
+
+    /**
+     * Re-reads the asset, generates only missing/incomplete single-language
+     * payloads in one LLM call, and never regenerates complete languages.
+     */
+    public boolean enrichMissingLanguages(String word) {
+        String wordKey = normalizeKey(word);
+        WordAssetDO asset = findByWordKey(wordKey);
+        List<String> missingLanguages = missingLanguageCodes(asset);
+        if (missingLanguages.isEmpty()) {
+            return true;
+        }
+
+        GeneratedWordAssetBO generated = wordAssetGenerator.generateLanguages(wordKey, missingLanguages);
+        if (generated == null) {
+            if (asset != null) {
+                markAssetEnrichmentStatus(asset, ENRICHMENT_STATUS_FAILED);
+            }
+            return false;
+        }
+
+        // The LLM call can take seconds. Re-read before writing so a concurrent
+        // request that completed a language in the meantime is never overwritten.
+        asset = findByWordKey(wordKey);
+        if (asset == null) {
+            asset = insertGeneratedAsset(generated, ASSET_SOURCE_LLM, "");
+        }
+        asset = mergeGeneratedMissingPayloads(asset, generated);
+        boolean complete = hasAllConfiguredLanguagePayloads(asset);
+        markAssetEnrichmentStatus(asset, complete ? ENRICHMENT_STATUS_ENRICHED : ENRICHMENT_STATUS_PENDING);
+        log.info("word asset missing languages enriched, wordKey={}, requestedLanguages={}, complete={}",
+                wordKey, missingLanguages, complete);
+        return complete;
     }
 
     public LensWordInfoBO resolveWordFast(String word, String sourceLanguage, String targetLanguage) {
@@ -240,48 +272,6 @@ public class WordAssetManager {
                 ? insertGeneratedAsset(wordKey, capturedPayloads, ASSET_SOURCE_SEED)
                 : mergeGeneratedPayloads(asset, capturedPayloads);
         LensWordInfoBO wordInfo = toWordInfo(asset, normalizedSourceLanguage, normalizedTargetLanguage);
-        writeCache(cacheKey, wordInfo);
-        return wordInfo;
-    }
-
-    public LensWordInfoBO enrichWord(String word, String sourceLanguage, String targetLanguage) {
-        String wordKey = normalizeKey(word);
-        String normalizedSourceLanguage = normalizeLanguage(sourceLanguage, "zh-CN");
-        String normalizedTargetLanguage = normalizeLanguage(targetLanguage, "en");
-        WordAssetDO asset = findByWordKey(wordKey);
-        if (asset == null) {
-            LensWordInfoBO generatedWord = wordAssetGenerator.generateEnriched(
-                    wordKey,
-                    normalizedSourceLanguage,
-                    normalizedTargetLanguage
-            );
-            if (generatedWord == null) {
-                generatedWord = wordAssetGenerator.generateFastSeed(wordKey, normalizedSourceLanguage, normalizedTargetLanguage);
-                asset = insertGeneratedAsset(wordKey, normalizedSourceLanguage, normalizedTargetLanguage, generatedWord, ASSET_SOURCE_SEED);
-                markAssetEnrichmentStatus(asset, ENRICHMENT_STATUS_FAILED);
-                return toWordInfo(asset, normalizedSourceLanguage, normalizedTargetLanguage);
-            }
-            asset = insertGeneratedAsset(wordKey, normalizedSourceLanguage, normalizedTargetLanguage, generatedWord, ASSET_SOURCE_LLM);
-        } else if (shouldEnrichAsset(asset, normalizedSourceLanguage, normalizedTargetLanguage)) {
-            LensWordInfoBO generatedWord = wordAssetGenerator.generateEnriched(
-                    wordKey,
-                    normalizedSourceLanguage,
-                    normalizedTargetLanguage
-            );
-            if (generatedWord == null) {
-                markAssetEnrichmentStatus(asset, ENRICHMENT_STATUS_FAILED);
-                return toWordInfo(asset, normalizedSourceLanguage, normalizedTargetLanguage);
-            }
-            mergeGeneratedPayloads(asset, normalizedSourceLanguage, normalizedTargetLanguage, generatedWord);
-        }
-        if (isCompleteCleanAsset(asset)) {
-            markAssetEnrichmentStatus(asset, ENRICHMENT_STATUS_ENRICHED);
-        } else {
-            markAssetEnrichmentStatus(asset, ENRICHMENT_STATUS_PENDING);
-        }
-
-        LensWordInfoBO wordInfo = toWordInfo(asset, normalizedSourceLanguage, normalizedTargetLanguage);
-        String cacheKey = RedisKeyConstant.WORD_ASSET.key(normalizedSourceLanguage, normalizedTargetLanguage, wordKey);
         writeCache(cacheKey, wordInfo);
         return wordInfo;
     }
@@ -486,6 +476,39 @@ public class WordAssetManager {
                 .canonicalWord(asset.getCanonicalWord())
                 .languagePayloads(asset.getLanguagePayloads())
                 .assetImageUrl(asset.getAssetImageUrl())
+                .enrichmentStatus(asset.getEnrichmentStatus())
+                .updateTime(asset.getUpdateTime())
+                .build());
+        return asset;
+    }
+
+    private WordAssetDO mergeGeneratedMissingPayloads(WordAssetDO asset,
+                                                       GeneratedWordAssetBO generated) {
+        JSONArray currentPayloads = parsePayloads(asset.getLanguagePayloads());
+        JSONArray generatedPayloads = buildGeneratedPayloads(generated);
+        boolean changed = false;
+        for (int i = 0; i < generatedPayloads.size(); i++) {
+            JSONObject payload = generatedPayloads.getJSONObject(i);
+            if (payload == null || !StringUtils.hasText(payload.getString("lang"))) {
+                continue;
+            }
+            JSONObject current = findPayloadInArray(currentPayloads, payload.getString("lang"));
+            if (isCleanPayload(current, asset.getWordKey())) {
+                continue;
+            }
+            upsertPayload(currentPayloads, payload);
+            changed = true;
+        }
+        if (!changed) {
+            return asset;
+        }
+        asset.setLanguagePayloads(currentPayloads.toJSONString());
+        asset.setCanonicalWord(defaultIfBlank(asset.getCanonicalWord(), generated.getCanonicalWord()));
+        asset.setUpdateTime(OffsetDateTime.now());
+        wordAssetMapper.updateByPrimaryKey(WordAssetDO.builder()
+                .id(asset.getId())
+                .canonicalWord(asset.getCanonicalWord())
+                .languagePayloads(asset.getLanguagePayloads())
                 .enrichmentStatus(asset.getEnrichmentStatus())
                 .updateTime(asset.getUpdateTime())
                 .build());
@@ -734,15 +757,26 @@ public class WordAssetManager {
     }
 
     private boolean isCompleteCleanAsset(WordAssetDO asset) {
-        if (asset == null) {
-            return false;
-        }
-        for (String language : List.of("en", "zh", "ja")) {
-            if (!isCleanPayload(findPayloadOrNull(asset, language), asset.getWordKey())) {
-                return false;
+        return hasAllConfiguredLanguagePayloads(asset);
+    }
+
+    private boolean hasAllConfiguredLanguagePayloads(WordAssetDO asset) {
+        return asset != null && missingLanguageCodes(asset).isEmpty();
+    }
+
+    private List<String> missingLanguageCodes(WordAssetDO asset) {
+        List<String> missing = new ArrayList<>();
+        for (LanguagePairCatalog.LanguageSpec language : languageCatalog.getLanguages()) {
+            if (language == null || !StringUtils.hasText(language.getCode())) {
+                continue;
+            }
+            if (asset == null || !isCleanPayload(
+                    findPayloadOrNull(asset, language.getCode()),
+                    asset.getWordKey())) {
+                missing.add(language.getCode());
             }
         }
-        return true;
+        return List.copyOf(missing);
     }
 
     private boolean isCleanPayload(JSONObject payload, String wordKey) {
