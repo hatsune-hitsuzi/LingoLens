@@ -26,6 +26,7 @@ import java.util.function.Consumer;
 public class LensGroundingManager {
 
     private static final int MAX_NODES = 6;
+    private static final double FOCUS_TOLERANCE = 0.15D;
 
     private final LingoLensLlmClient llmClient;
     private final GroundingPhoneticService phoneticService;
@@ -155,27 +156,28 @@ public class LensGroundingManager {
     }
 
     /**
-     * Replaces the model's box with the circled area when the box center falls
-     * outside it, so "circled A, labelled B somewhere else" cannot happen.
+     * Keeps the result on what the user circled. A box whose center is inside
+     * the circled area (with 15% tolerance) is clipped to that tolerance zone,
+     * so an overreaching box cannot drag the anchor onto a neighbor; any other
+     * box is replaced by the circled area itself.
      */
     private void constrainToFocusRegion(JSONObject item, FocusImageComposer.FocusRegion region) {
         JSONArray box = item.get("box_2d") instanceof JSONArray array ? array : null;
-        boolean inside = false;
+        List<Integer> constrained = region.toBox2d();
         if (box != null && box.size() >= 4) {
             Double ymin = box.getDouble(0);
             Double xmin = box.getDouble(1);
             Double ymax = box.getDouble(2);
             Double xmax = box.getDouble(3);
-            if (ymin != null && xmin != null && ymax != null && xmax != null) {
-                inside = region.containsPoint((xmin + xmax) / 2D, (ymin + ymax) / 2D, 0.15D);
+            if (ymin != null && xmin != null && ymax != null && xmax != null
+                    && region.containsPoint((xmin + xmax) / 2D, (ymin + ymax) / 2D, FOCUS_TOLERANCE)) {
+                constrained = region.clipBox2d(ymin, xmin, ymax, xmax, FOCUS_TOLERANCE);
             }
         }
-        if (!inside) {
-            item.put("box_2d", JSONArray.of(region.toBox2d().toArray()));
-            item.remove("polygon");
-            item.remove("x");
-            item.remove("y");
-        }
+        item.put("box_2d", JSONArray.of(constrained.toArray()));
+        item.remove("polygon");
+        item.remove("x");
+        item.remove("y");
     }
 
     private JSONObject parseLineObject(String line) {

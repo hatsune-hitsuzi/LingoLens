@@ -205,4 +205,31 @@ class LensGroundingManagerTest {
         assertEquals(70D, node.getX(), 0.001D);
         assertEquals(50D, node.getY(), 0.001D);
     }
+    @Test
+    void recognizeFocusStreamClipsOverreachingBoxToTheCircledArea() {
+        // Real case from the logs: the user circled a tissue, the model's box
+        // ran far below the circle onto a candle and pulled the anchor with it.
+        LingoLensLlmClient llmClient = mock(LingoLensLlmClient.class);
+        GroundingPhoneticService phoneticService = mock(GroundingPhoneticService.class);
+        LensGroundingManager manager = new LensGroundingManager(llmClient, phoneticService, new LanguagePairCatalog());
+        when(phoneticService.enrich(anyMap(), anyMap())).thenReturn(Map.of());
+        doAnswer(invocation -> {
+            Consumer<String> onLine = invocation.getArgument(3);
+            onLine.accept("{\"box_2d\":[333,447,783,804],\"labels\":{\"en\":\"facial tissue\"}}");
+            return null;
+        }).when(llmClient).completeGroundingJsonLineStream(anyString(), anyString(),
+                org.mockito.ArgumentMatchers.<List<String>>any(), org.mockito.ArgumentMatchers.any());
+        List<LensGroundingNodeDTO> emitted = new java.util.ArrayList<>();
+        FocusImageComposer.FocusRegion region = FocusImageComposer.FocusRegion.of(List.of(324, 433, 570, 676));
+
+        manager.recognizeFocusStream(
+                new FocusImageComposer.FocusImages("data:annotated", "data:crop"),
+                region, "zh", "en", 1000, 1000, emitted::add);
+
+        LensGroundingNodeDTO node = emitted.get(0);
+        // Clipped to the circle plus 15%: bottom 570+36.9 -> 607, right 676+36.45 -> 712.
+        assertEquals(List.of(44.7D, 33.3D), node.getPolygon().get(0));
+        assertEquals(List.of(71.2D, 60.7D), node.getPolygon().get(2));
+        assertTrue(node.getY() < 57D, "anchor must stay on the circled tissue, was " + node.getY());
+    }
 }

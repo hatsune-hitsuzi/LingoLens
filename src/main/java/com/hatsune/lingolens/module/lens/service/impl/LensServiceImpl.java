@@ -323,7 +323,9 @@ public class LensServiceImpl implements LensService {
             FocusImageComposer.FocusImages focusImages = focusRegion == null
                     ? null
                     : focusImageComposer.compose(
-                            Base64.getDecoder().decode(request.getImageBase64()), focusRegion);
+                            Base64.getDecoder().decode(request.getImageBase64()),
+                            focusRegion,
+                            decodeOptionalBase64(request.getFocusCropBase64()));
             if (focusImages != null) {
                 lensGroundingManager.recognizeFocusStream(
                         focusImages,
@@ -379,6 +381,18 @@ public class LensServiceImpl implements LensService {
         } catch (Exception e) {
             log.warn("lens recognize stream emit failed", e);
             emitter.completeWithError(e);
+        }
+    }
+
+    private byte[] decodeOptionalBase64(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return Base64.getDecoder().decode(value.trim());
+        } catch (IllegalArgumentException e) {
+            log.warn("lens focus crop base64 ignored, reason=invalid base64");
+            return null;
         }
     }
 

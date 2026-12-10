@@ -104,4 +104,27 @@ class FocusImageComposerTest {
         assertNotNull(image);
         return image;
     }
+    @Test
+    void composeUsesDecodableDeviceCropInsteadOfCroppingTheUpload() throws Exception {
+        FocusImageComposer.FocusRegion region = FocusImageComposer.FocusRegion.of(List.of(300, 400, 500, 600));
+
+        FocusImageComposer.FocusImages images = composer.compose(jpeg(1600, 900), region, jpeg(500, 400));
+
+        BufferedImage crop = decode(images.cropDataUrl());
+        // The device crop is used as-is (never upscaled), not re-cut from the upload.
+        assertEquals(500, crop.getWidth());
+        assertEquals(400, crop.getHeight());
+    }
+
+    @Test
+    void composeDownscalesLargeDeviceCropAndIgnoresUndecodableOne() throws Exception {
+        FocusImageComposer.FocusRegion region = FocusImageComposer.FocusRegion.of(List.of(300, 400, 500, 600));
+
+        BufferedImage large = decode(composer.compose(jpeg(1600, 900), region, jpeg(2000, 1000)).cropDataUrl());
+        BufferedImage fallback = decode(composer.compose(jpeg(1600, 900), region, new byte[]{9, 9}).cropDataUrl());
+
+        assertEquals(768, large.getWidth());
+        assertEquals(384, large.getHeight());
+        assertEquals(768, Math.max(fallback.getWidth(), fallback.getHeight()));
+    }
 }

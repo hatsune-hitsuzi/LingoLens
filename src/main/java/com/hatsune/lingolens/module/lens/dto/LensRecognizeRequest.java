@@ -48,4 +48,11 @@ public class LensRecognizeRequest {
      */
     @Size(min = 4, max = 4)
     private List<Integer> focusRegion;
+
+    /**
+     * Optional crop of the focus region cut on the device from the original,
+     * higher-resolution frame. Used instead of cropping the uploaded image.
+     */
+    @Size(max = 2_800_000)
+    private String focusCropBase64;
 }

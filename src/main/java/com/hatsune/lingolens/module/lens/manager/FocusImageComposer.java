@@ -62,6 +62,24 @@ public class FocusImageComposer {
                     && y1000 >= ymin - padY && y1000 <= ymax + padY;
         }
 
+        /**
+         * Clips a 0-1000 box to this region expanded by tolerance on each side.
+         * Falls back to the region when the clipped box would be empty.
+         */
+        public List<Integer> clipBox2d(double boxYmin, double boxXmin, double boxYmax, double boxXmax,
+                                       double tolerance) {
+            double padX = (xmax - xmin) * tolerance;
+            double padY = (ymax - ymin) * tolerance;
+            int top = (int) Math.round(Math.max(Math.min(boxYmin, boxYmax), ymin - padY));
+            int left = (int) Math.round(Math.max(Math.min(boxXmin, boxXmax), xmin - padX));
+            int bottom = (int) Math.round(Math.min(Math.max(boxYmin, boxYmax), ymax + padY));
+            int right = (int) Math.round(Math.min(Math.max(boxXmin, boxXmax), xmax + padX));
+            if (bottom - top < 1 || right - left < 1) {
+                return toBox2d();
+            }
+            return List.of(clamp(top), clamp(left), clamp(bottom), clamp(right));
+        }
+
         public List<Integer> toBox2d() {
             return List.of(ymin, xmin, ymax, xmax);
         }
@@ -92,6 +110,16 @@ public class FocusImageComposer {
      * to a normal scan instead of failing.
      */
     public FocusImages compose(byte[] sourceBytes, FocusRegion region) {
+        return compose(sourceBytes, region, null);
+    }
+
+    /**
+     * @param deviceCropBytes optional crop of the region cut on the device from
+     *                        the original higher-resolution frame; used instead
+     *                        of cropping the (smaller) uploaded image when it
+     *                        decodes
+     */
+    public FocusImages compose(byte[] sourceBytes, FocusRegion region, byte[] deviceCropBytes) {
         if (sourceBytes == null || sourceBytes.length == 0 || region == null) {
             return null;
         }
@@ -100,9 +128,13 @@ public class FocusImageComposer {
             if (source == null) {
                 return null;
             }
+            BufferedImage deviceCrop = decodeOrNull(deviceCropBytes);
+            BufferedImage crop = deviceCrop != null
+                    ? fitWithin(deviceCrop, MAX_CROP_EDGE)
+                    : crop(source, region);
             return new FocusImages(
                     toJpegDataUrl(annotate(source, region)),
-                    toJpegDataUrl(crop(source, region)));
+                    toJpegDataUrl(crop));
         } catch (Exception e) {
             log.warn("lens focus image compose failed", e);
             return null;
@@ -159,6 +191,33 @@ public class FocusImageComposer {
             graphics.dispose();
         }
         return cropped;
+    }
+
+    private static BufferedImage decodeOrNull(byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            return null;
+        }
+        try {
+            return ImageIO.read(new ByteArrayInputStream(bytes));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Downscales so the long edge is at most maxEdge; never upscales. */
+    static BufferedImage fitWithin(BufferedImage image, int maxEdge) {
+        double scale = Math.min(1D, (double) maxEdge / Math.max(image.getWidth(), image.getHeight()));
+        int width = Math.max(1, (int) Math.round(image.getWidth() * scale));
+        int height = Math.max(1, (int) Math.round(image.getHeight() * scale));
+        BufferedImage fitted = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = fitted.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            graphics.drawImage(image, 0, 0, width, height, null);
+        } finally {
+            graphics.dispose();
+        }
+        return fitted;
     }
 
     private static int clampPixel(double value, int limit) {
